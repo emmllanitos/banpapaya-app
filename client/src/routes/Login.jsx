@@ -257,8 +257,8 @@ function FaceStep({ onSignedOut }) {
         <div className="rounded-2xl border border-papaya-200 bg-papaya-50 p-5 text-sm text-slate-700">
           <p className="font-semibold text-slate-900">Esta cuenta todavía no tiene rostro registrado</p>
           <p className="mt-2">
-            Entraste como <strong className="break-all">{user.email}</strong>, pero aún no hay fotos de tu
-            rostro asociadas a ese correo. Pasa cuando entras con Google usando un correo distinto al
+            Entraste como <strong className="break-all">{user.email}</strong>, pero ese correo aún no
+            tiene un rostro registrado. Pasa cuando entras con Google usando un correo distinto al
             de tu registro.
           </p>
           <p className="mt-2">Regístralo ahora con esta misma cuenta; toma unos 10 segundos.</p>

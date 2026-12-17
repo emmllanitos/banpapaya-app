@@ -1,0 +1,11 @@
+rules_version = '2';
+
+// Las huellas faciales (colección "faces") solo las lee y escribe la API, que entra con
+// credenciales de Google y no pasa por estas reglas. Desde el navegador no se permite nada.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

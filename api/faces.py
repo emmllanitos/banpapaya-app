@@ -3,7 +3,7 @@ Reconocimiento facial con los modelos YuNet y SFace de OpenCV.
 
 1. YuNet encuentra el rostro y 5 puntos de referencia (ojos, nariz y comisuras).
 2. SFace alinea el rostro con esos puntos y lo convierte en una "huella" de 128 números.
-3. Al registrarse se guardan las huellas de las fotos del usuario.
+3. Al registrarse se guardan las huellas de las fotos del usuario (las fotos no se guardan).
 4. Al ingresar se compara la huella de la foto solo con las de ese usuario (verificación 1 a 1).
    Si la similitud supera el umbral, es la misma persona.
 
@@ -38,7 +38,7 @@ class ModelsMissingError(RuntimeError):
     """Faltan los modelos: se descargan con `python download_models.py`."""
 
 
-def _models():
+def load_models():
     global _detector, _recognizer
     if _detector is None:
         if not (DETECTOR_PATH.is_file() and RECOGNIZER_PATH.is_file()):
@@ -60,7 +60,7 @@ def decode_image(data: bytes) -> np.ndarray | None:
 
 def face_embedding(image: np.ndarray) -> np.ndarray | None:
     """Huella normalizada (128 valores) del rostro más grande; None si no hay rostro."""
-    detector, recognizer = _models()
+    detector, recognizer = load_models()
     height, width = image.shape[:2]
     detector.setInputSize((width, height))
     _, faces = detector.detect(image)
@@ -77,49 +77,19 @@ def similarity(embedding: np.ndarray, gallery: np.ndarray) -> float:
     return float(scores[:TOP_MATCHES].mean())
 
 
-def gallery_path(store_dir: str, email: str) -> Path:
-    return Path(store_dir).resolve() / f"{email}.npy"
+def embedding_from_bytes(data: bytes) -> np.ndarray | None:
+    """Huella del rostro de una foto JPEG/PNG; None si no es imagen o no tiene rostro."""
+    image = decode_image(data)
+    return face_embedding(image) if image is not None else None
 
 
-def has_gallery(store_dir: str, email: str) -> bool:
-    return gallery_path(store_dir, email).is_file()
-
-
-def build_gallery(photos_dir: Path, store_dir: str, email: str) -> int:
-    """Calcula y guarda las huellas de las fotos de registro. Devuelve cuántas tenían rostro."""
-    embeddings = []
-    for photo in sorted(Path(photos_dir).glob("*.jpeg")):
-        image = cv2.imread(str(photo))
-        embedding = face_embedding(image) if image is not None else None
-        if embedding is not None:
-            embeddings.append(embedding)
-    if len(embeddings) >= MIN_FACES:
-        path = gallery_path(store_dir, email)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        np.save(path, np.array(embeddings, dtype=np.float32))
-    return len(embeddings)
-
-
-def verify(store_dir: str, email: str, data: bytes) -> tuple[str, float | None]:
+def verify(gallery: np.ndarray, data: bytes) -> tuple[str, float | None]:
     """
-    Compara la foto con el registro del usuario.
+    Compara la foto con las huellas registradas del usuario.
     Devuelve ("match" | "no_match" | "no_face", similitud).
     """
-    image = decode_image(data)
-    embedding = face_embedding(image) if image is not None else None
+    embedding = embedding_from_bytes(data)
     if embedding is None:
         return "no_face", None
-    score = similarity(embedding, np.load(gallery_path(store_dir, email)))
+    score = similarity(embedding, gallery)
     return ("match" if score >= THRESHOLD else "no_match"), score
-
-
-def index_missing(photos_root: str, store_dir: str) -> dict[str, int]:
-    """Genera las huellas de los usuarios registrados que aún no las tienen."""
-    done = {}
-    root = Path(photos_root)
-    if not root.is_dir():
-        return done
-    for folder in sorted(p for p in root.iterdir() if p.is_dir()):
-        if not has_gallery(store_dir, folder.name):
-            done[folder.name] = build_gallery(folder, store_dir, folder.name)
-    return done

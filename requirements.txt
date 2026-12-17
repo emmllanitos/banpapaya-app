@@ -1,5 +1,6 @@
 fastapi==0.168.1
 google-auth==2.63.7
+google-cloud-firestore==2.34.3
 numpy==2.5.5
 opencv-python-headless==5.1.0.95
 python-multipart==0.0.36

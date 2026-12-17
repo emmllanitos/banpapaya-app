@@ -151,11 +151,11 @@ cython_debug/
 #  option (not recommended) you can uncomment the following to ignore the entire idea folder.
 #.idea/
 
-# BanPapaya: datos que genera la API al ejecutarse (fotos de rostros y modelo).
-# Los archivos que ya estaban en el repo siguen versionados.
-api/images/*
-# Huellas faciales (se generan desde las fotos) y modelos de OpenCV (python descargar_modelos.py)
+# BanPapaya: datos locales que no se versionan.
+# Fotos y huellas de versiones anteriores (hoy las huellas van a Firestore; ver upload_faces.py)
+api/images/
 api/rostros/
+# Modelos de OpenCV (python download_models.py)
 api/modelos/
 # Carpetas de la version anterior (SVM), ya no se usan
 api/imageslogin/
