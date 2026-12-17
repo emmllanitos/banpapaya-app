@@ -1,22 +1,83 @@
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException
+from fastapi import FastAPI, UploadFile, File, HTTPException, Header
 import os
+import re
+import uuid
+import logging
+from pathlib import Path
 from fastapi.middleware.cors import CORSMiddleware
+from google.auth.transport import requests as google_requests
+from google.oauth2 import id_token
 from getFace import procesar_imagenes
 from getEntrenar import train_model
 from getComparaImagen import predict_person
 from typing import List
 
+logger = logging.getLogger("banpapaya")
+
 # Crea la aplicación FastAPI
 app = FastAPI()
 
-# Agrega el middleware CORS para permitir solicitudes desde cualquier origen
+# Origenes permitidos para el cliente web (separados por comas)
+ALLOWED_ORIGINS = [o.strip() for o in os.getenv(
+    "ALLOWED_ORIGINS", "http://localhost:5173").split(",") if o.strip()]
+
+# Proyecto de Firebase contra el que se validan los ID tokens
+FIREBASE_PROJECT_ID = os.getenv("FIREBASE_PROJECT_ID", "banpapaya-app")
+
+# Limites para las imagenes recibidas
+MAX_FILE_BYTES = 5 * 1024 * 1024
+MAX_FILES = 100  # el registro del cliente captura 100 fotos
+ALLOWED_CONTENT_TYPES = {"image/jpeg", "image/png"}
+EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=ALLOWED_ORIGINS,
+    allow_credentials=False,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Authorization", "Content-Type"],
 )
+
+_google_request = google_requests.Request()
+
+
+def verified_email(authorization: str | None) -> str:
+    """Valida el ID token de Firebase y devuelve el email verificado del usuario."""
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Falta el token de autenticacion")
+    try:
+        claims = id_token.verify_firebase_token(
+            authorization.removeprefix("Bearer "), _google_request,
+            audience=FIREBASE_PROJECT_ID)
+    except Exception:
+        raise HTTPException(status_code=401, detail="Token invalido o expirado")
+    email = (claims or {}).get("email", "")
+    if not EMAIL_RE.fullmatch(email):
+        raise HTTPException(status_code=401, detail="Token sin email valido")
+    return email.lower()
+
+
+def user_dir(base: str, email: str) -> Path:
+    """Devuelve la carpeta del usuario asegurando que quede dentro de base."""
+    base_path = Path(base).resolve()
+    path = (base_path / email).resolve()
+    if path.parent != base_path:
+        raise HTTPException(status_code=400, detail="Ruta invalida")
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+async def save_image(file: UploadFile, directory: Path, prefix: str) -> Path:
+    """Guarda una imagen validada con un nombre generado por el servidor."""
+    if file.content_type not in ALLOWED_CONTENT_TYPES:
+        raise HTTPException(status_code=400, detail="Solo se permiten imagenes JPEG o PNG")
+    content = await file.read(MAX_FILE_BYTES + 1)
+    if len(content) > MAX_FILE_BYTES:
+        raise HTTPException(status_code=413, detail="La imagen supera los 5 MB")
+    # El entrenamiento solo lee archivos .jpeg
+    file_path = directory / f"{prefix}_{uuid.uuid4().hex}.jpeg"
+    file_path.write_bytes(content)
+    return file_path
 
 # Define las rutas del API
 routes = {'fbAuth': '/api/firebase/auth/',
@@ -49,75 +110,53 @@ def index():
 
 
 @app.post(routes['fbArchivo'])
-async def archivo(email: str = Form(...), files: List[UploadFile] = File(...)):
-    # Endpoint para subir múltiples archivos e iniciar el procesamiento y entrenamiento
+async def archivo(files: List[UploadFile] = File(...),
+                  authorization: str | None = Header(None)):
+    # Endpoint para subir las fotos de registro del usuario autenticado y reentrenar
+    email = verified_email(authorization)
+    if not files or len(files) > MAX_FILES:
+        raise HTTPException(status_code=400, detail=f"Envie entre 1 y {MAX_FILES} imagenes")
     try:
-        # Define la ruta del directorio
-        directory_path = f"images/{email}"
-
-        # Comprueba si existe el directorio, si no, lo crea
-        if not os.path.exists(directory_path):
-            os.makedirs(directory_path)
-
+        directory = user_dir(register_input_dir, email)
         for file in files:
-            # Guarda el archivo de imagen
-            file_path = os.path.join(directory_path, file.filename)
-            with open(file_path, "wb") as myfile:
-                content = await file.read()
-                myfile.write(content)
+            await save_image(file, directory, "imagen")
 
         # Procesa las imágenes y entrena el modelo
         salidaimagenes = procesar_imagenes(
             register_input_dir, register_output_dir)
-        print('Register: '+str(salidaimagenes))
-        resultado = train_model()
-        print(resultado)
+        logger.info('Register: %s', salidaimagenes)
+        logger.info('%s', train_model())
 
         return {"status": "success", "message": "Archivos cargados correctamente"}
 
-    except Exception as e:
-        # Manejo de excepciones HTTP
-        raise HTTPException(status_code=500, detail=str(e))
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Error procesando el registro")
+        raise HTTPException(status_code=500, detail="Error interno procesando las imagenes")
 
 
 @app.post(routes['fbArchivoLogin'])
-async def archivologin(email: str = Form(...), file: UploadFile = File(...)):
-    # Endpoint para subir un solo archivo e iniciar la predicción
+async def archivologin(file: UploadFile = File(...),
+                       authorization: str | None = Header(None)):
+    # Endpoint para verificar el rostro del usuario autenticado
+    email = verified_email(authorization)
     try:
-
-        # Define la ruta del directorio
-        directory_path = f"imageslogin/{email}"
-
-        # Comprueba si existe el directorio, si no, lo crea
-        if not os.path.exists(directory_path):
-            os.makedirs(directory_path)
-
-        # Define la ruta del directorio
-        file_path = f"{directory_path}/{file.filename}"
-        route_path = f"{directory_path}/"
-
-        # Comprueba si existe el directorio, si no, lo crea
-        if not os.path.exists(route_path):
-            os.makedirs(route_path)
-
-        # Guarda el archivo de imagen
-        with open(file_path, "wb") as myfile:
-            content = await file.read()
-            myfile.write(content)
+        directory = user_dir(login_input_dir, email)
+        file_path = await save_image(file, directory, "login")
 
         # Procesa las imágenes y realiza la predicción
         salidaimagenes = procesar_imagenes(login_input_dir, login_output_dir)
-        print('Login: '+str(salidaimagenes))
-        resultadoComparacion = predict_person(file_path)
-        print("La imagen es reconocida como: " + str(resultadoComparacion))
-        print('email entrante: '+str(email))
+        logger.info('Login: %s', salidaimagenes)
+        resultado_comparacion = predict_person(str(file_path))
 
-        # Verifica si el resultado de la predicción coincide con el email proporcionado
-        if resultadoComparacion == email:
+        # El rostro debe corresponder al email del token verificado
+        if resultado_comparacion == email:
             return {"status": "success"}
-        else:
-            return {"status": "error"}
+        return {"status": "error"}
 
-    except Exception as e:
-        # Manejo de excepciones HTTP
-        raise HTTPException(status_code=500, detail=str(e))
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Error procesando el login facial")
+        raise HTTPException(status_code=500, detail="Error interno procesando la imagen")
