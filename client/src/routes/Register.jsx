@@ -1,5 +1,5 @@
 import { useState, useRef } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router";
 import { useAuth } from "../context/authContext";
 import Webcam from "react-webcam";
 import Form from "react-bootstrap/Form";

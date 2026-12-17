@@ -1,4 +1,4 @@
-import { Route, Routes, Navigate } from "react-router-dom";
+import { Route, Routes, Navigate } from "react-router";
 import { Navbar } from "./components/Navbar";
 import { Home } from "./routes/Home";
 import { Login } from "./routes/Login";

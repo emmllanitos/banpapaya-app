@@ -1,5 +1,5 @@
 import React, { useState, useRef } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router";
 import { useAuth } from "../context/authContext";
 import { resultOpenCV } from "../openCV/openCV";
 import { Alert } from "../components/Alert";
