@@ -14,7 +14,7 @@ export const Login = () => {
     password: "",
   });
 
-  const { login, loginWithGoogle, resetPassword } = useAuth();
+  const { login, logout, loginWithGoogle, resetPassword } = useAuth();
   const [error, setError] = useState("");
   const navigate = useNavigate();
 
@@ -56,7 +56,6 @@ export const Login = () => {
     e.preventDefault();
 
     const formData = new FormData();
-    formData.append("email", user.email);
     const blob = dataURLtoBlob(capturedImage);
     const emailName = user.email.split("@")[0];
     const file = new File([blob], `login_${emailName}.jpeg`, {
@@ -66,12 +65,15 @@ export const Login = () => {
     setError("");
 
     try {
-      const result = await resultOpenCV(formData);
+      // Primero se valida la contraseña en Firebase y luego el rostro
+      const credential = await login(user.email, user.password);
+      const token = await credential.user.getIdToken();
+      const result = await resultOpenCV(formData, token);
       if (result.status === "success") {
-        await login(user.email, user.password);
         navigate("/profile");
       } else {
-        window.alert("No se encuentra, por favor regístrese...");
+        await logout();
+        window.alert("El rostro no coincide con el usuario, intente de nuevo...");
       }
     } catch (error) {
       switch (error.code) {

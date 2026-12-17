@@ -1,6 +1,7 @@
 import { useState, useRef } from "react";
 import { Link, useNavigate } from "react-router";
 import { useAuth } from "../context/authContext";
+import { uploadRegisterImages } from "../openCV/openCV";
 import Webcam from "react-webcam";
 import Form from "react-bootstrap/Form";
 import Button from "react-bootstrap/Button";
@@ -74,7 +75,6 @@ export const Register = () => {
   const handleSubmit = async (e) => {
     e.preventDefault();
     const formData = new FormData();
-    formData.append("email", user.email);
     const emailName = user.email.split("@")[0];
     const blobs = dataURLsToBlobs(user.imagenes);
     blobs.forEach((blob, index) => {
@@ -86,17 +86,22 @@ export const Register = () => {
     });
     setError("");
     try {
-      const result = await fetch("http://127.0.0.1:8000/api/archivo/", {
-        method: "POST",
-        body: formData,
-      });
-
-      const data = await result.json();
+      // Se crea la cuenta en Firebase y con su token se suben las fotos
+      const credential = await signup(user.email, user.password);
+      let data;
+      try {
+        const token = await credential.user.getIdToken();
+        data = await uploadRegisterImages(formData, token);
+      } catch (uploadError) {
+        await credential.user.delete();
+        throw uploadError;
+      }
 
       if (data.status === "success") {
-        await signup(user.email, user.password);
         navigate("/");
       } else {
+        // Si las fotos no se guardan, no se deja la cuenta a medias
+        await credential.user.delete();
         window.alert("Error al cargar el archivo: " + data.detail);
       }
     } catch (error) {
