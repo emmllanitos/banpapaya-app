@@ -71,6 +71,9 @@ export const Login = () => {
       const result = await resultOpenCV(formData, token);
       if (result.status === "success") {
         navigate("/profile");
+      } else if (result.detail === "sin_rostro") {
+        await logout();
+        window.alert("No se detectó un rostro en la foto. Acércate a la cámara, con buena luz, y vuelve a capturar.");
       } else {
         await logout();
         window.alert("El rostro no coincide con el usuario, intente de nuevo...");

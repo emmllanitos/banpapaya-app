@@ -66,6 +66,23 @@ def test_login_rostro_coincide(client, prediccion):
     assert r.json() == {"status": "success"}
 
 
+def test_login_compara_el_rostro_recortado(client, prediccion, estado):
+    prediccion("ana@test.com")
+    r = client.post("/api/filelogin/", files={"file": JPEG}, headers=auth("token-ana"))
+    assert r.json() == {"status": "success"}
+    ruta = Path(estado["ruta_predicha"])
+    assert ruta.name.startswith("processed_login_")
+    assert ruta.parent == Path("imagesloginProcesadas/ana@test.com").resolve()
+
+
+def test_login_sin_rostro_detectado(client, prediccion, estado):
+    prediccion("ana@test.com")
+    estado["hay_rostro"] = False
+    r = client.post("/api/filelogin/", files={"file": JPEG}, headers=auth("token-ana"))
+    assert r.json() == {"status": "error", "detail": "sin_rostro"}
+    assert estado["ruta_predicha"] is None
+
+
 def test_login_rostro_de_otra_persona(client, prediccion):
     prediccion("ana@test.com")
     r = client.post("/api/filelogin/", files={"file": JPEG},

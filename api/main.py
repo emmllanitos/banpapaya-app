@@ -79,6 +79,11 @@ async def save_image(file: UploadFile, directory: Path, prefix: str) -> Path:
     file_path.write_bytes(content)
     return file_path
 
+
+def processed_face_path(original: Path, output_base: str) -> Path:
+    """Ruta del rostro recortado que procesar_imagenes genera para una foto."""
+    return Path(output_base).resolve() / original.parent.name / f"processed_{original.name}"
+
 # Define las rutas del API
 routes = {'fbAuth': '/api/firebase/auth/',
           'fbDb': '/api/firebase/db/',
@@ -145,10 +150,15 @@ async def archivologin(file: UploadFile = File(...),
         directory = user_dir(login_input_dir, email)
         file_path = await save_image(file, directory, "login")
 
-        # Procesa las imágenes y realiza la predicción
+        # Detecta y recorta el rostro, igual que con las fotos de registro
         salidaimagenes = procesar_imagenes(login_input_dir, login_output_dir)
         logger.info('Login: %s', salidaimagenes)
-        resultado_comparacion = predict_person(str(file_path))
+
+        # El modelo se entreno con rostros recortados: se compara el rostro, no la foto completa
+        face_path = processed_face_path(file_path, login_output_dir)
+        if not face_path.is_file():
+            return {"status": "error", "detail": "sin_rostro"}
+        resultado_comparacion = predict_person(str(face_path))
 
         # El rostro debe corresponder al email del token verificado
         if resultado_comparacion == email:
