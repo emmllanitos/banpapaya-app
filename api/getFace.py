@@ -1,6 +1,20 @@
 import cv2
 import os
 
+# Tamaño fijo de los rostros que usan el entrenamiento y el login
+FACE_SIZE = (300, 300)
+
+
+def normalizar_rostro(face):
+    """Redimensiona el rostro e iguala su contraste.
+
+    El modelo compara píxel a píxel, así que sin esto una foto más oscura o más
+    clara que las de registro se confunde con otra persona. La ecualización de
+    histograma deja el rostro con el mismo rango de brillo sin importar la luz.
+    """
+    return cv2.equalizeHist(cv2.resize(face, FACE_SIZE))
+
+
 # Función que procesa las imágenes, detectando y recortando rostros
 
 
@@ -53,8 +67,8 @@ def procesar_imagenes(input_dir, output_dir):
                     # Recorta la región del rostro en la imagen
                     face = gray[y:y+h, x:x+w]
 
-                    # Redimensiona el rostro a un tamaño fijo
-                    face = cv2.resize(face, (300, 300))
+                    # Redimensiona el rostro e iguala la iluminación
+                    face = normalizar_rostro(face)
 
                     # Genera el nombre de la imagen procesada
                     processed_image_name = f'processed_{filename}'

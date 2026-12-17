@@ -2,8 +2,8 @@ fastapi==0.168.1
 google-auth==2.63.7
 joblib==1.6.0
 numpy==2.5.5
-opencv-python==4.14.0.94
-python-multipart==0.0.34
+opencv-contrib-python==5.1.0.95
+python-multipart==0.0.36
 requests==2.34.2
 scikit-learn==1.10.0
 uvicorn==0.58.0

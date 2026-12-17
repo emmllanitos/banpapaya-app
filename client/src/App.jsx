@@ -1,40 +1,56 @@
+import { lazy, Suspense } from "react";
 import { Route, Routes, Navigate } from "react-router";
-import { Navbar } from "./components/Navbar";
+import { AuthProvider } from "./context/authContext";
+import { Layout } from "./components/Layout";
+import { ProtectedRoute, PublicRoute } from "./components/RouteGuards";
+import { Loading } from "./components/ui";
 import { Home } from "./routes/Home";
 import { Login } from "./routes/Login";
 import { Register } from "./routes/Register";
-import { Profile } from "./routes/Profile";
-import { ProtectedRoute } from "./components/ProtectedRoute";
-import { AuthProvider } from "./context/authContext";
-import { Footer } from "./components/Footer";
-import "bootstrap/dist/css/bootstrap.min.css";
-import "./stylesheets/main.css";
+import "./index.css";
+
+// La cuenta se descarga después de entrar: así el inicio abre más rápido
+const Account = lazy(() =>
+  import("./routes/Account").then((module) => ({ default: module.Account }))
+);
 
 function App() {
   return (
     <AuthProvider>
-      <Navbar />
-      <div
-        style={{ display: "flex", flexDirection: "column", minHeight: "100vh" }}
-      >
-        <div style={{ flex: "1" }}>
-          <Routes>
-            <Route path="/" element={<Home />} />
-            <Route path="login" element={<Login />} />
-            <Route path="register" element={<Register />} />
+      <Suspense fallback={<Loading />}>
+        <Routes>
+          <Route element={<Layout />}>
+            <Route index element={<Home />} />
             <Route
-              path="profile"
+              path="login"
+              element={
+                <PublicRoute>
+                  <Login />
+                </PublicRoute>
+              }
+            />
+            <Route
+              path="register"
+              element={
+                <PublicRoute>
+                  <Register />
+                </PublicRoute>
+              }
+            />
+            <Route
+              path="cuenta"
               element={
                 <ProtectedRoute>
-                  <Profile />
+                  <Account />
                 </ProtectedRoute>
               }
             />
+            {/* Ruta anterior del perfil */}
+            <Route path="profile" element={<Navigate replace to="/cuenta" />} />
             <Route path="*" element={<Navigate replace to="/" />} />
-          </Routes>
-        </div>
-        <Footer />
-      </div>
+          </Route>
+        </Routes>
+      </Suspense>
     </AuthProvider>
   );
 }

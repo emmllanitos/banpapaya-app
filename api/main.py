@@ -1,4 +1,6 @@
-from fastapi import FastAPI, UploadFile, File, HTTPException, Header
+from fastapi import Depends, FastAPI, UploadFile, File, HTTPException
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, Field
 import os
 import re
 import uuid
@@ -10,12 +12,44 @@ from google.oauth2 import id_token
 from getFace import procesar_imagenes
 from getEntrenar import train_model
 from getComparaImagen import predict_person
-from typing import List
+from typing import Annotated, List, Literal
 
 logger = logging.getLogger("banpapaya")
 
-# Crea la aplicación FastAPI
-app = FastAPI()
+DESCRIPTION = """
+API de reconocimiento facial de **Banco Papaya**, un banco ficticio creado como proyecto
+universitario en la FET Neiva.
+
+## ¿Cómo funciona?
+
+1. **Registro**: el cliente envía unas 100 fotos del usuario. OpenCV detecta y recorta el
+   rostro de cada una, lo normaliza (300x300 en escala de grises, iluminación ecualizada) y se
+   reentrena un modelo SVM de scikit-learn con los rostros de todos los usuarios.
+2. **Ingreso**: el cliente envía una foto; se recorta el rostro y el modelo predice a quién
+   pertenece. El ingreso se aprueba solo si coincide con el usuario del token.
+
+## Autenticación
+
+Los endpoints `POST` requieren el **ID token de Firebase** del usuario
+(`Authorization: Bearer <token>`). El usuario se toma del token, nunca del cuerpo de la
+petición. Para probar aquí, pulsa **Authorize** y pega el token.
+"""
+
+TAGS = [
+    {"name": "Información", "description": "Datos generales del proyecto."},
+    {"name": "Registro facial", "description": "Alta del rostro de un usuario y entrenamiento del modelo."},
+    {"name": "Ingreso facial", "description": "Verificación del rostro al iniciar sesión."},
+]
+
+# Crea la aplicación FastAPI (documentación en /docs y /redoc)
+app = FastAPI(
+    title="Banco Papaya · API de reconocimiento facial",
+    description=DESCRIPTION,
+    version="2.0.0",
+    contact={"name": "Edwar Mayorga", "url": "https://github.com/emmllanitos/banpapaya-app"},
+    openapi_tags=TAGS,
+    swagger_ui_parameters={"persistAuthorization": True, "defaultModelsExpandDepth": 0},
+)
 
 # Origenes permitidos para el cliente web (separados por comas)
 ALLOWED_ORIGINS = [o.strip() for o in os.getenv(
@@ -57,6 +91,59 @@ def verified_email(authorization: str | None) -> str:
     return email.lower()
 
 
+# Esquema "Bearer" para que Swagger muestre el botón Authorize
+bearer = HTTPBearer(auto_error=False, description="ID token de Firebase del usuario")
+
+
+def current_email(
+        credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]) -> str:
+    """Dependencia: email verificado del usuario que hace la petición."""
+    token = f"Bearer {credentials.credentials}" if credentials else None
+    return verified_email(token)
+
+
+# Modelos de respuesta (aparecen como esquemas y ejemplos en la documentación)
+class ApiInfo(BaseModel):
+    title: str
+    by: str
+    code: str
+    university: str
+    age: int
+
+
+class RegisterResponse(BaseModel):
+    status: Literal["success"]
+    message: str = Field(examples=["Archivos cargados correctamente"])
+
+
+class LoginResponse(BaseModel):
+    status: Literal["success", "error"] = Field(
+        description="`success` si el rostro coincide con el usuario del token")
+    detail: Literal["sin_rostro"] | None = Field(
+        None, description="`sin_rostro` si no se detectó una cara en la foto")
+
+    model_config = {"json_schema_extra": {"examples": [
+        {"status": "success"},
+        {"status": "error"},
+        {"status": "error", "detail": "sin_rostro"},
+    ]}}
+
+
+class ErrorResponse(BaseModel):
+    detail: str
+
+
+def errors(*codes: int) -> dict:
+    """Documenta las respuestas de error de un endpoint."""
+    descriptions = {
+        400: "Petición inválida (tipo de archivo o cantidad de imágenes)",
+        401: "Falta el token, es inválido o expiró",
+        413: "Una imagen supera los 5 MB",
+        500: "Error interno procesando las imágenes",
+    }
+    return {code: {"model": ErrorResponse, "description": descriptions[code]} for code in codes}
+
+
 def user_dir(base: str, email: str) -> Path:
     """Devuelve la carpeta del usuario asegurando que quede dentro de base."""
     base_path = Path(base).resolve()
@@ -79,14 +166,10 @@ async def save_image(file: UploadFile, directory: Path, prefix: str) -> Path:
     file_path.write_bytes(content)
     return file_path
 
-# Define las rutas del API
-routes = {'fbAuth': '/api/firebase/auth/',
-          'fbDb': '/api/firebase/db/',
-          'fbStorage': '/api/firebase/storage/',
-          'fbFirestone': '/api/firebase/firestone/',
-          'fbOpenCV': '/api/openCV/',
-          'fbArchivo': '/api/archivo/',
-          'fbArchivoLogin': '/api/filelogin/'}
+
+def processed_face_path(original: Path, output_base: str) -> Path:
+    """Ruta del rostro recortado que procesar_imagenes genera para una foto."""
+    return Path(output_base).resolve() / original.parent.name / f"processed_{original.name}"
 
 # Define los directorios para guardar y procesar las imágenes
 register_input_dir = './images'
@@ -95,9 +178,9 @@ login_input_dir = './imageslogin'
 login_output_dir = './imagesloginProcesadas'
 
 
-@app.get('/')
+@app.get('/', response_model=ApiInfo, tags=["Información"], summary="Información del proyecto")
 def index():
-    # Endpoint de la página de inicio que devuelve información básica
+    """Datos básicos del proyecto. No requiere autenticación."""
     salida = {
         'title': 'Prueba API Home',
         'by': 'Edwar Mayorga',
@@ -109,11 +192,16 @@ def index():
     return salida
 
 
-@app.post(routes['fbArchivo'])
-async def archivo(files: List[UploadFile] = File(...),
-                  authorization: str | None = Header(None)):
-    # Endpoint para subir las fotos de registro del usuario autenticado y reentrenar
-    email = verified_email(authorization)
+@app.post('/api/archivo/', response_model=RegisterResponse, tags=["Registro facial"],
+          summary="Registrar el rostro del usuario", responses=errors(400, 401, 413, 500))
+async def archivo(
+        email: Annotated[str, Depends(current_email)],
+        files: List[UploadFile] = File(
+            ..., description=f"Entre 1 y {MAX_FILES} fotos JPEG o PNG de máximo 5 MB")):
+    """
+    Guarda las fotos del usuario autenticado, recorta su rostro en cada una y reentrena el
+    modelo con todos los usuarios. Puede tardar unos segundos.
+    """
     if not files or len(files) > MAX_FILES:
         raise HTTPException(status_code=400, detail=f"Envie entre 1 y {MAX_FILES} imagenes")
     try:
@@ -136,19 +224,32 @@ async def archivo(files: List[UploadFile] = File(...),
         raise HTTPException(status_code=500, detail="Error interno procesando las imagenes")
 
 
-@app.post(routes['fbArchivoLogin'])
-async def archivologin(file: UploadFile = File(...),
-                       authorization: str | None = Header(None)):
-    # Endpoint para verificar el rostro del usuario autenticado
-    email = verified_email(authorization)
+@app.post('/api/filelogin/', response_model=LoginResponse, response_model_exclude_none=True,
+          tags=["Ingreso facial"], summary="Verificar el rostro del usuario",
+          responses=errors(400, 401, 413, 500))
+async def archivologin(
+        email: Annotated[str, Depends(current_email)],
+        file: UploadFile = File(..., description="Foto JPEG o PNG de máximo 5 MB")):
+    """
+    Recorta el rostro de la foto y lo compara con el modelo entrenado.
+
+    - `success`: el rostro corresponde al usuario del token.
+    - `error`: el rostro es de otra persona.
+    - `error` + `sin_rostro`: no se detectó una cara (pide al usuario otra foto).
+    """
     try:
         directory = user_dir(login_input_dir, email)
         file_path = await save_image(file, directory, "login")
 
-        # Procesa las imágenes y realiza la predicción
+        # Detecta y recorta el rostro, igual que con las fotos de registro
         salidaimagenes = procesar_imagenes(login_input_dir, login_output_dir)
         logger.info('Login: %s', salidaimagenes)
-        resultado_comparacion = predict_person(str(file_path))
+
+        # El modelo se entreno con rostros recortados: se compara el rostro, no la foto completa
+        face_path = processed_face_path(file_path, login_output_dir)
+        if not face_path.is_file():
+            return {"status": "error", "detail": "sin_rostro"}
+        resultado_comparacion = predict_person(str(face_path))
 
         # El rostro debe corresponder al email del token verificado
         if resultado_comparacion == email:
