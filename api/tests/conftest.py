@@ -1,5 +1,4 @@
 import sys
-import types
 from pathlib import Path
 
 import pytest
@@ -7,31 +6,26 @@ import pytest
 API_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(API_DIR))
 
-# Los modulos de OpenCV/ML se simulan: estas pruebas cubren la capa HTTP y de seguridad
-_estado = {"prediccion": None, "hay_rostro": True, "ruta_predicha": None}
-
-
-def _procesar_imagenes(input_dir, output_dir):
-    """Simula getFace: crea processed_<archivo> por cada foto si "detecta" un rostro."""
-    if _estado["hay_rostro"]:
-        for foto in Path(input_dir).glob("*/*"):
-            destino = Path(output_dir) / foto.parent.name
-            destino.mkdir(parents=True, exist_ok=True)
-            (destino / f"processed_{foto.name}").write_bytes(b"rostro")
-    return "ok"
-
-
-def _predict_person(path):
-    _estado["ruta_predicha"] = path
-    return _estado["prediccion"]
-
-
-sys.modules["getFace"] = types.SimpleNamespace(procesar_imagenes=_procesar_imagenes)
-sys.modules["getEntrenar"] = types.SimpleNamespace(train_model=lambda: "ok")
-sys.modules["getComparaImagen"] = types.SimpleNamespace(
-    predict_person=_predict_person)
-
 import main  # noqa: E402
+import reconocimiento  # noqa: E402
+
+# El motor facial se simula: estas pruebas cubren la capa HTTP y de seguridad.
+# El motor real se prueba en test_reconocimiento.py
+_estado = {"resultado": "coincide", "rostros": 100, "verificado": None}
+
+
+def _verify(store_dir, email, data):
+    _estado["verificado"] = email
+    return _estado["resultado"], 0.9
+
+
+def _build_gallery(photos_dir, store_dir, email):
+    if _estado["rostros"] >= reconocimiento.MIN_FACES:
+        path = reconocimiento.gallery_path(store_dir, email)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"huellas")
+    return _estado["rostros"]
+
 
 # eva inicia sesion (p. ej. con Google) pero nunca registro su rostro
 TOKENS = {"token-ana": "ana@test.com", "token-bob": "bob@test.com",
@@ -51,23 +45,17 @@ def client(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(main.id_token, "verify_firebase_token", _verificar_token)
-    monkeypatch.setattr(main, "predict_person", _predict_person)
-    _estado.update(prediccion=None, hay_rostro=True, ruta_predicha=None)
-    # ana y bob ya registraron su rostro (hay recortes con los que se entreno el modelo)
+    monkeypatch.setattr(reconocimiento, "verify", _verify)
+    monkeypatch.setattr(reconocimiento, "build_gallery", _build_gallery)
+    _estado.update(resultado="coincide", rostros=100, verificado=None)
+    # ana y bob ya registraron su rostro (tienen huellas guardadas)
     for email in REGISTRADOS:
-        carpeta = tmp_path / "imgProcesadas" / email
-        carpeta.mkdir(parents=True)
-        (carpeta / "processed_imagen_1.jpeg").write_bytes(b"rostro")
+        path = reconocimiento.gallery_path(main.faces_store_dir, email)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"huellas")
     return TestClient(main.app)
 
 
 @pytest.fixture
 def estado():
     return _estado
-
-
-@pytest.fixture
-def prediccion():
-    def fijar(valor):
-        _estado["prediccion"] = valor
-    return fijar

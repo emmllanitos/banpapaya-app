@@ -54,6 +54,7 @@ describe("face", () => {
     expect(faceErrorMessage(new FaceServiceError("network"))).toMatch(/API/);
     expect(faceErrorMessage(new FaceServiceError("unauthorized"))).toMatch(/sesión/);
     expect(faceErrorMessage(new FaceServiceError("server"))).toMatch(/problema/);
+    expect(faceErrorMessage(new FaceServiceError("server", "pocos_rostros"))).toMatch(/pocas fotos/);
   });
 });
 

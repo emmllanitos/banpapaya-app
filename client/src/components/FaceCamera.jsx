@@ -8,7 +8,7 @@ const VIDEO_CONSTRAINTS = { width: 500, height: 500, facingMode: "user" };
 /**
  * Cámara con una guía ovalada para la cara.
  * La vista se muestra en espejo (más natural), pero la foto se guarda sin voltear:
- * así coincide con las fotos con las que se entrenó el modelo.
+ * así coincide con la orientación de las fotos del registro.
  */
 export function FaceCamera({ webcamRef, photo, active, onReady, overlay }) {
   const [cameraError, setCameraError] = useState(false);

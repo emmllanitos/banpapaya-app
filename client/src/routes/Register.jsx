@@ -36,7 +36,7 @@ const ASIDE = (
     steps={[
       ["Crea tu usuario", "Con tu nombre, correo y contraseña, o con Google."],
       ["Registra tu rostro", "Tomamos 100 fotos de tu cara en unos 10 segundos."],
-      ["Entrenamos el modelo", "Aprende a reconocerte para tus próximos ingresos."],
+      ["Creamos tu huella facial", "Con ella te reconocemos en tus próximos ingresos."],
     ]}
   />
 );
@@ -271,7 +271,7 @@ export const Register = () => {
                   <div className="absolute inset-0 grid place-items-center bg-slate-900/70 p-6 text-center text-white">
                     <div className="flex flex-col items-center gap-3">
                       <IconCpu className="h-12 w-12 animate-pulse" />
-                      <p className="font-semibold">Creando tu cuenta y entrenando el modelo…</p>
+                      <p className="font-semibold">Creando tu cuenta y tu huella facial…</p>
                       <p className="text-sm text-white/80">Puede tardar unos segundos. No cierres esta página.</p>
                     </div>
                   </div>

@@ -38,8 +38,8 @@ const STEPS = [
   },
   {
     icon: IconCpu,
-    title: "Aprendemos a reconocerte",
-    text: "OpenCV detecta y recorta tu rostro, y un modelo de scikit-learn aprende a distinguirlo.",
+    title: "Creamos tu huella facial",
+    text: "Dos redes neuronales de OpenCV encuentran tu rostro y lo convierten en una huella única de 128 números.",
   },
   {
     icon: IconLock,
@@ -172,7 +172,7 @@ export const Home = () => {
             ))}
           </ol>
           <ul className="mt-10 flex flex-wrap gap-2 text-xs font-semibold">
-            {["React", "Firebase Auth", "FastAPI", "OpenCV", "scikit-learn"].map((t) => (
+            {["React", "Firebase Auth", "FastAPI", "OpenCV 5", "YuNet + SFace"].map((t) => (
               <li key={t} className="rounded-full border border-white/15 px-3 py-1 text-slate-300">
                 {t}
               </li>

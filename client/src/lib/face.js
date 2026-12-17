@@ -47,6 +47,9 @@ export function faceResult(result) {
 }
 
 export function faceErrorMessage(error) {
+  if (error?.message === "pocos_rostros") {
+    return "Detectamos tu rostro en muy pocas fotos. Busca buena luz, ubica tu cara dentro del óvalo y repite la captura.";
+  }
   if (error?.kind === "network") {
     return "No pudimos conectar con el servicio de reconocimiento facial. Verifica que la API esté encendida.";
   }

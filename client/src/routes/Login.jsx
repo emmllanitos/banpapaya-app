@@ -135,7 +135,7 @@ function CredentialsStep({ notice }) {
   );
 }
 
-// Paso 2: foto del rostro y comparación con el modelo
+// Paso 2: foto del rostro y comparación con las huellas del registro
 function FaceStep({ onSignedOut }) {
   const { user, logout, markFaceVerified } = useAuth();
   const navigate = useNavigate();
