@@ -26,7 +26,7 @@ FIREBASE_PROJECT_ID = os.getenv("FIREBASE_PROJECT_ID", "banpapaya-app")
 
 # Limites para las imagenes recibidas
 MAX_FILE_BYTES = 5 * 1024 * 1024
-MAX_FILES = 20
+MAX_FILES = 100  # el registro del cliente captura 100 fotos
 ALLOWED_CONTENT_TYPES = {"image/jpeg", "image/png"}
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 
