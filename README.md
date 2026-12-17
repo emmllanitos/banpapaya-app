@@ -64,4 +64,16 @@ uvicorn main:app --reload
  npm run dev
  ```
 
+## Documentación de la API
+
+Con la API encendida, la documentación interactiva queda en:
+
+- Swagger: http://127.0.0.1:8000/docs (pulsa **Authorize** y pega el ID token de Firebase para probar los endpoints)
+- ReDoc: http://127.0.0.1:8000/redoc
+
+## Pruebas
+
+- API: `pip install -r requirements-dev.txt` y luego, dentro de `api`, `pytest`
+- Cliente: dentro de `client`, `npm test` y `npm run lint`
+
 Si tienes alguna duda, no dudes en escribirme en **Linkedin!**.
