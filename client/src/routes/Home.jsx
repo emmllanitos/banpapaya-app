@@ -39,7 +39,7 @@ const STEPS = [
   {
     icon: IconCpu,
     title: "Creamos tu huella facial",
-    text: "Dos redes neuronales de OpenCV encuentran tu rostro y lo convierten en una huella única de 128 números.",
+    text: "Dos redes neuronales de OpenCV convierten tu rostro en una huella de 128 números. Guardamos solo las huellas, nunca tus fotos.",
   },
   {
     icon: IconLock,
