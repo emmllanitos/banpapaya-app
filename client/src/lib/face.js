@@ -25,6 +25,13 @@ export function dataUrlToFile(dataUrl, name) {
 // Resultado de /api/filelogin/: { status: "success" } o { status: "error", detail? }
 export function faceResult(result) {
   if (result?.status === "success") return { ok: true };
+  if (result?.detail === "sin_registro") {
+    return {
+      ok: false,
+      kind: "unregistered",
+      message: "Esta cuenta todavía no tiene un rostro registrado.",
+    };
+  }
   if (result?.detail === "sin_rostro") {
     return {
       ok: false,
@@ -40,6 +47,9 @@ export function faceResult(result) {
 }
 
 export function faceErrorMessage(error) {
+  if (error?.message === "pocos_rostros") {
+    return "Detectamos tu rostro en muy pocas fotos. Busca buena luz, ubica tu cara dentro del óvalo y repite la captura.";
+  }
   if (error?.kind === "network") {
     return "No pudimos conectar con el servicio de reconocimiento facial. Verifica que la API esté encendida.";
   }

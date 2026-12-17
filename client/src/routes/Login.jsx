@@ -1,7 +1,7 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { useAuth } from "../context/useAuth";
-import { resultOpenCV } from "../openCV/openCV";
+import { faceStatus, resultOpenCV } from "../openCV/openCV";
 import { AuthLayout, AsideSteps } from "../components/AuthLayout";
 import { FaceCamera } from "../components/FaceCamera";
 import { IconCamera, IconRefresh, IconScanFace } from "../components/Icons";
@@ -12,6 +12,7 @@ import {
   Field,
   GoogleButton,
   PasswordField,
+  Spinner,
   Stepper,
 } from "../components/ui";
 import { authErrorMessage, isCancellation } from "../lib/authErrors";
@@ -134,7 +135,7 @@ function CredentialsStep({ notice }) {
   );
 }
 
-// Paso 2: foto del rostro y comparación con el modelo
+// Paso 2: foto del rostro y comparación con las huellas del registro
 function FaceStep({ onSignedOut }) {
   const { user, logout, markFaceVerified } = useAuth();
   const navigate = useNavigate();
@@ -146,6 +147,21 @@ function FaceStep({ onSignedOut }) {
   const [verifying, setVerifying] = useState(false);
   const [attempts, setAttempts] = useState(0);
   const [message, setMessage] = useState(null);
+  // null mientras se consulta; false si la cuenta aún no tiene rostro (p. ej. Google con otro correo)
+  const [registered, setRegistered] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    user
+      .getIdToken()
+      .then(faceStatus)
+      .then((status) => active && setRegistered(status.registered))
+      // Si la consulta falla se sigue con la cámara: el error se verá al verificar
+      .catch(() => active && setRegistered(true));
+    return () => {
+      active = false;
+    };
+  }, [user]);
 
   const takePhoto = () => {
     const shot = webcamRef.current?.getScreenshot();
@@ -177,6 +193,10 @@ function FaceStep({ onSignedOut }) {
       if (result.ok) {
         markFaceVerified();
         navigate("/cuenta", { replace: true });
+        return;
+      }
+      if (result.kind === "unregistered") {
+        setRegistered(false);
         return;
       }
 
@@ -226,44 +246,74 @@ function FaceStep({ onSignedOut }) {
         </button>
       </div>
 
-      {message && <Alert message={message.text} type={message.type} />}
+      {registered === null && (
+        <div className="flex items-center justify-center gap-2 py-16 text-sm text-slate-500" role="status">
+          <Spinner /> Revisando tu cuenta…
+        </div>
+      )}
 
-      <FaceCamera
-        webcamRef={webcamRef}
-        photo={photo}
-        active={cameraOn}
-        onReady={setCameraReady}
-        overlay={
-          verifying && (
-            <div className="absolute inset-0 grid place-items-center bg-slate-900/60 text-white">
-              <div className="flex flex-col items-center gap-3">
-                <IconScanFace className="h-12 w-12 animate-pulse" />
-                <span className="text-sm font-medium">Comparando tu rostro…</span>
-              </div>
-            </div>
-          )
-        }
-      />
-      <p className="mt-3 text-center text-xs text-slate-500">
-        Ubica tu cara dentro del óvalo, de frente y con buena luz.
-      </p>
+      {registered === false && (
+        <div className="rounded-2xl border border-papaya-200 bg-papaya-50 p-5 text-sm text-slate-700">
+          <p className="font-semibold text-slate-900">Esta cuenta todavía no tiene rostro registrado</p>
+          <p className="mt-2">
+            Entraste como <strong className="break-all">{user.email}</strong>, pero aún no hay fotos de tu
+            rostro asociadas a ese correo. Pasa cuando entras con Google usando un correo distinto al
+            de tu registro.
+          </p>
+          <p className="mt-2">Regístralo ahora con esta misma cuenta; toma unos 10 segundos.</p>
+          <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+            <Button onClick={() => navigate("/register")} className="flex-1">
+              <IconScanFace className="h-4 w-4" /> Registrar mi rostro
+            </Button>
+            <Button variant="secondary" onClick={changeAccount} className="flex-1">
+              Usar otra cuenta
+            </Button>
+          </div>
+        </div>
+      )}
 
-      <div className="mt-5 flex gap-3">
-        {photo ? (
-          <>
-            <Button variant="secondary" onClick={retake} disabled={verifying} className="flex-1">
-              <IconRefresh className="h-4 w-4" /> Repetir
-            </Button>
-            <Button onClick={verify} loading={verifying} loadingText="Verificando…" className="flex-1">
-              Verificar rostro
-            </Button>
-          </>
-        ) : (
-          <Button onClick={takePhoto} disabled={!cameraReady} className="w-full">
-            <IconCamera className="h-4 w-4" /> Tomar foto
-          </Button>
-        )}
-      </div>
+      {registered && (
+        <>
+          {message && <Alert message={message.text} type={message.type} />}
+
+          <FaceCamera
+            webcamRef={webcamRef}
+            photo={photo}
+            active={cameraOn}
+            onReady={setCameraReady}
+            overlay={
+              verifying && (
+                <div className="absolute inset-0 grid place-items-center bg-slate-900/60 text-white">
+                  <div className="flex flex-col items-center gap-3">
+                    <IconScanFace className="h-12 w-12 animate-pulse" />
+                    <span className="text-sm font-medium">Comparando tu rostro…</span>
+                  </div>
+                </div>
+              )
+            }
+          />
+          <p className="mt-3 text-center text-xs text-slate-500">
+            Ubica tu cara dentro del óvalo, de frente y con buena luz.
+          </p>
+
+          <div className="mt-5 flex gap-3">
+            {photo ? (
+              <>
+                <Button variant="secondary" onClick={retake} disabled={verifying} className="flex-1">
+                  <IconRefresh className="h-4 w-4" /> Repetir
+                </Button>
+                <Button onClick={verify} loading={verifying} loadingText="Verificando…" className="flex-1">
+                  Verificar rostro
+                </Button>
+              </>
+            ) : (
+              <Button onClick={takePhoto} disabled={!cameraReady} className="w-full">
+                <IconCamera className="h-4 w-4" /> Tomar foto
+              </Button>
+            )}
+          </div>
+        </>
+      )}
     </>
   );
 }

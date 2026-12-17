@@ -47,12 +47,14 @@ describe("face", () => {
     expect(faceResult({ status: "success" })).toEqual({ ok: true });
     expect(faceResult({ status: "error", detail: "sin_rostro" }).kind).toBe("warning");
     expect(faceResult({ status: "error" }).kind).toBe("error");
+    expect(faceResult({ status: "error", detail: "sin_registro" }).kind).toBe("unregistered");
   });
 
   it("explica los fallos del servicio", () => {
     expect(faceErrorMessage(new FaceServiceError("network"))).toMatch(/API/);
     expect(faceErrorMessage(new FaceServiceError("unauthorized"))).toMatch(/sesión/);
     expect(faceErrorMessage(new FaceServiceError("server"))).toMatch(/problema/);
+    expect(faceErrorMessage(new FaceServiceError("server", "pocos_rostros"))).toMatch(/pocas fotos/);
   });
 });
 

@@ -42,27 +42,44 @@ python3 -m venv .venv
 pip install -r requirements.txt
 ```
 
-7. Instala Node.js y npm (consulta la [página oficial de Node.js](https://nodejs.org/en/download/) para obtener instrucciones de instalación).
+7. Descarga los modelos de reconocimiento facial (YuNet y SFace de [OpenCV Zoo](https://github.com/opencv/opencv_zoo), unos 39 MB; el script verifica su huella SHA-256):
+```
+cd api
+python descargar_modelos.py
+cd ..
+```
+
+8. Instala Node.js y npm (consulta la [página oficial de Node.js](https://nodejs.org/en/download/) para obtener instrucciones de instalación).
 
 
-8. Ingresa a la carpeta client e instala las dependencias de npm:
+9. Ingresa a la carpeta client e instala las dependencias de npm:
 ```
 cd client
 npm i
 ```
 
 
-9. Navega hasta el directorio 'api' e inicia el servidor de FastAPI con Uvicorn:
+10. Navega hasta el directorio 'api' e inicia el servidor de FastAPI con Uvicorn:
 ```
 cd api
 uvicorn main:app --reload
 ```
 
-10. Navega de nuevo al directorio 'client' e inicia el servidor de npm:
+11. Navega de nuevo al directorio 'client' e inicia el servidor de npm:
  ```
  cd client
  npm run dev
  ```
+
+## Reconocimiento facial
+
+- **YuNet** encuentra el rostro y sus puntos de referencia (ojos, nariz y boca).
+- **SFace** alinea el rostro y lo convierte en una huella de 128 números.
+- Al registrarse se guardan las huellas de unas 100 fotos; al ingresar, la huella de la foto se
+  compara **solo con las del usuario que inició sesión** (similitud coseno, umbral 0.45).
+
+Así una misma persona puede tener varias cuentas, los cambios de luz afectan poco y una cara
+desconocida se rechaza en lugar de confundirse con otro usuario.
 
 ## Documentación de la API
 

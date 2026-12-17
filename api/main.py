@@ -1,4 +1,7 @@
+from contextlib import asynccontextmanager
+
 from fastapi import Depends, FastAPI, UploadFile, File, HTTPException
+from fastapi.concurrency import run_in_threadpool
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 import os
@@ -9,9 +12,7 @@ from pathlib import Path
 from fastapi.middleware.cors import CORSMiddleware
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token
-from getFace import procesar_imagenes
-from getEntrenar import train_model
-from getComparaImagen import predict_person
+import reconocimiento
 from typing import Annotated, List, Literal
 
 logger = logging.getLogger("banpapaya")
@@ -22,11 +23,17 @@ universitario en la FET Neiva.
 
 ## ¿Cómo funciona?
 
-1. **Registro**: el cliente envía unas 100 fotos del usuario. OpenCV detecta y recorta el
-   rostro de cada una, lo normaliza (300x300 en escala de grises, iluminación ecualizada) y se
-   reentrena un modelo SVM de scikit-learn con los rostros de todos los usuarios.
-2. **Ingreso**: el cliente envía una foto; se recorta el rostro y el modelo predice a quién
-   pertenece. El ingreso se aprueba solo si coincide con el usuario del token.
+Usa dos redes neuronales de [OpenCV Zoo](https://github.com/opencv/opencv_zoo):
+**YuNet** encuentra el rostro y sus puntos de referencia (ojos, nariz, boca) y **SFace** lo
+alinea y lo convierte en una *huella* de 128 números.
+
+1. **Registro**: el cliente envía unas 100 fotos del usuario y se guarda la huella de cada una.
+2. **Ingreso**: el cliente envía una foto y su huella se compara **solo con las del usuario del
+   token** (verificación 1 a 1). Si la similitud coseno supera el umbral, es la misma persona.
+
+Comparar huellas, y no píxeles, hace que el resultado dependa del rostro y no de la luz, el
+fondo o la ropa. Una misma persona puede tener varias cuentas, y una cara desconocida se
+rechaza en vez de confundirse con otro usuario.
 
 ## Autenticación
 
@@ -37,15 +44,34 @@ petición. Para probar aquí, pulsa **Authorize** y pega el token.
 
 TAGS = [
     {"name": "Información", "description": "Datos generales del proyecto."},
-    {"name": "Registro facial", "description": "Alta del rostro de un usuario y entrenamiento del modelo."},
+    {"name": "Registro facial", "description": "Alta del rostro de un usuario."},
     {"name": "Ingreso facial", "description": "Verificación del rostro al iniciar sesión."},
 ]
 
+# Carpetas de trabajo (relativas a la carpeta api)
+register_input_dir = './images'   # fotos de registro, una carpeta por usuario
+faces_store_dir = './rostros'     # huellas faciales, un archivo .npy por usuario
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    # Usuarios registrados antes de usar SFace: se calculan sus huellas desde sus fotos
+    try:
+        indexed = await run_in_threadpool(
+            reconocimiento.index_missing, register_input_dir, faces_store_dir)
+        if indexed:
+            logger.warning("Huellas generadas al iniciar: %s", indexed)
+    except reconocimiento.ModelsMissingError as error:
+        logger.error("%s", error)
+    yield
+
+
 # Crea la aplicación FastAPI (documentación en /docs y /redoc)
 app = FastAPI(
+    lifespan=lifespan,
     title="Banco Papaya · API de reconocimiento facial",
     description=DESCRIPTION,
-    version="2.0.0",
+    version="3.0.0",
     contact={"name": "Edwar Mayorga", "url": "https://github.com/emmllanitos/banpapaya-app"},
     openapi_tags=TAGS,
     swagger_ui_parameters={"persistAuthorization": True, "defaultModelsExpandDepth": 0},
@@ -119,14 +145,20 @@ class RegisterResponse(BaseModel):
 class LoginResponse(BaseModel):
     status: Literal["success", "error"] = Field(
         description="`success` si el rostro coincide con el usuario del token")
-    detail: Literal["sin_rostro"] | None = Field(
-        None, description="`sin_rostro` si no se detectó una cara en la foto")
+    detail: Literal["sin_rostro", "sin_registro"] | None = Field(
+        None, description="`sin_rostro` si no se detectó una cara en la foto; "
+                          "`sin_registro` si el usuario aún no registró su rostro")
 
     model_config = {"json_schema_extra": {"examples": [
         {"status": "success"},
         {"status": "error"},
         {"status": "error", "detail": "sin_rostro"},
+        {"status": "error", "detail": "sin_registro"},
     ]}}
+
+
+class FaceStatus(BaseModel):
+    registered: bool = Field(description="`true` si el usuario ya registró su rostro")
 
 
 class ErrorResponse(BaseModel):
@@ -139,6 +171,7 @@ def errors(*codes: int) -> dict:
         400: "Petición inválida (tipo de archivo o cantidad de imágenes)",
         401: "Falta el token, es inválido o expiró",
         413: "Una imagen supera los 5 MB",
+        422: "Se detectó un rostro en muy pocas fotos (`pocos_rostros`)",
         500: "Error interno procesando las imágenes",
     }
     return {code: {"model": ErrorResponse, "description": descriptions[code]} for code in codes}
@@ -154,28 +187,27 @@ def user_dir(base: str, email: str) -> Path:
     return path
 
 
-async def save_image(file: UploadFile, directory: Path, prefix: str) -> Path:
-    """Guarda una imagen validada con un nombre generado por el servidor."""
+async def read_image(file: UploadFile) -> bytes:
+    """Lee una imagen validando tipo y tamaño."""
     if file.content_type not in ALLOWED_CONTENT_TYPES:
         raise HTTPException(status_code=400, detail="Solo se permiten imagenes JPEG o PNG")
     content = await file.read(MAX_FILE_BYTES + 1)
     if len(content) > MAX_FILE_BYTES:
         raise HTTPException(status_code=413, detail="La imagen supera los 5 MB")
-    # El entrenamiento solo lee archivos .jpeg
+    return content
+
+
+async def save_image(file: UploadFile, directory: Path, prefix: str) -> Path:
+    """Guarda una imagen validada con un nombre generado por el servidor."""
+    content = await read_image(file)
     file_path = directory / f"{prefix}_{uuid.uuid4().hex}.jpeg"
     file_path.write_bytes(content)
     return file_path
 
 
-def processed_face_path(original: Path, output_base: str) -> Path:
-    """Ruta del rostro recortado que procesar_imagenes genera para una foto."""
-    return Path(output_base).resolve() / original.parent.name / f"processed_{original.name}"
-
-# Define los directorios para guardar y procesar las imágenes
-register_input_dir = './images'
-register_output_dir = './imgProcesadas'
-login_input_dir = './imageslogin'
-login_output_dir = './imagesloginProcesadas'
+def has_registered_face(email: str) -> bool:
+    """El usuario ya tiene huellas faciales guardadas."""
+    return reconocimiento.has_gallery(faces_store_dir, email)
 
 
 @app.get('/', response_model=ApiInfo, tags=["Información"], summary="Información del proyecto")
@@ -192,15 +224,25 @@ def index():
     return salida
 
 
+@app.get('/api/rostro/', response_model=FaceStatus, tags=["Ingreso facial"],
+         summary="Consultar si el usuario tiene rostro registrado", responses=errors(401))
+def face_status(email: Annotated[str, Depends(current_email)]):
+    """
+    Indica si el usuario del token ya registró su rostro. Por ejemplo, quien entra con Google
+    usando un correo distinto al del registro todavía no tiene rostro y debe registrarlo.
+    """
+    return {"registered": has_registered_face(email)}
+
+
 @app.post('/api/archivo/', response_model=RegisterResponse, tags=["Registro facial"],
-          summary="Registrar el rostro del usuario", responses=errors(400, 401, 413, 500))
+          summary="Registrar el rostro del usuario", responses=errors(400, 401, 413, 422, 500))
 async def archivo(
         email: Annotated[str, Depends(current_email)],
         files: List[UploadFile] = File(
             ..., description=f"Entre 1 y {MAX_FILES} fotos JPEG o PNG de máximo 5 MB")):
     """
-    Guarda las fotos del usuario autenticado, recorta su rostro en cada una y reentrena el
-    modelo con todos los usuarios. Puede tardar unos segundos.
+    Guarda las fotos del usuario autenticado y calcula la huella facial de cada una.
+    Si se detecta un rostro en menos de 10 fotos responde 422 con `pocos_rostros`.
     """
     if not files or len(files) > MAX_FILES:
         raise HTTPException(status_code=400, detail=f"Envie entre 1 y {MAX_FILES} imagenes")
@@ -209,11 +251,12 @@ async def archivo(
         for file in files:
             await save_image(file, directory, "imagen")
 
-        # Procesa las imágenes y entrena el modelo
-        salidaimagenes = procesar_imagenes(
-            register_input_dir, register_output_dir)
-        logger.info('Register: %s', salidaimagenes)
-        logger.info('%s', train_model())
+        # Huellas de todas las fotos del usuario (incluye las de registros anteriores)
+        faces = await run_in_threadpool(
+            reconocimiento.build_gallery, directory, faces_store_dir, email)
+        logger.info("Registro: %s fotos con rostro", faces)
+        if faces < reconocimiento.MIN_FACES:
+            raise HTTPException(status_code=422, detail="pocos_rostros")
 
         return {"status": "success", "message": "Archivos cargados correctamente"}
 
@@ -231,29 +274,26 @@ async def archivologin(
         email: Annotated[str, Depends(current_email)],
         file: UploadFile = File(..., description="Foto JPEG o PNG de máximo 5 MB")):
     """
-    Recorta el rostro de la foto y lo compara con el modelo entrenado.
+    Compara la huella del rostro de la foto con las del usuario del token. La foto no se guarda.
 
     - `success`: el rostro corresponde al usuario del token.
     - `error`: el rostro es de otra persona.
     - `error` + `sin_rostro`: no se detectó una cara (pide al usuario otra foto).
+    - `error` + `sin_registro`: el usuario aún no registró su rostro.
     """
+    # Sin huellas registradas no hay con qué comparar
+    if not has_registered_face(email):
+        return {"status": "error", "detail": "sin_registro"}
+    content = await read_image(file)
     try:
-        directory = user_dir(login_input_dir, email)
-        file_path = await save_image(file, directory, "login")
+        result, score = await run_in_threadpool(
+            reconocimiento.verify, faces_store_dir, email, content)
+        logger.info("Ingreso facial: %s (similitud %s)", result, score)
 
-        # Detecta y recorta el rostro, igual que con las fotos de registro
-        salidaimagenes = procesar_imagenes(login_input_dir, login_output_dir)
-        logger.info('Login: %s', salidaimagenes)
-
-        # El modelo se entreno con rostros recortados: se compara el rostro, no la foto completa
-        face_path = processed_face_path(file_path, login_output_dir)
-        if not face_path.is_file():
-            return {"status": "error", "detail": "sin_rostro"}
-        resultado_comparacion = predict_person(str(face_path))
-
-        # El rostro debe corresponder al email del token verificado
-        if resultado_comparacion == email:
+        if result == "coincide":
             return {"status": "success"}
+        if result == "sin_rostro":
+            return {"status": "error", "detail": "sin_rostro"}
         return {"status": "error"}
 
     except HTTPException:

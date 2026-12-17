@@ -60,40 +60,63 @@ def test_limite_de_imagenes(client):
     assert exceso.status_code == 400
 
 
-def test_login_rostro_coincide(client, prediccion):
-    prediccion("ana@test.com")
+def test_registro_con_pocos_rostros(client, estado):
+    estado["rostros"] = 3
+    r = client.post("/api/archivo/", files=[("files", JPEG)] * 3, headers=auth("token-eva"))
+    assert r.status_code == 422
+    assert r.json() == {"detail": "pocos_rostros"}
+    assert client.get("/api/rostro/", headers=auth("token-eva")).json() == {"registered": False}
+
+
+def test_registro_habilita_el_ingreso(client):
+    assert client.get("/api/rostro/", headers=auth("token-eva")).json() == {"registered": False}
+    r = client.post("/api/archivo/", files=[("files", JPEG)] * 20, headers=auth("token-eva"))
+    assert r.status_code == 200
+    assert client.get("/api/rostro/", headers=auth("token-eva")).json() == {"registered": True}
+
+
+def test_login_rostro_coincide(client, estado):
     r = client.post("/api/filelogin/", files={"file": JPEG}, headers=auth("token-ana"))
     assert r.json() == {"status": "success"}
+    assert estado["verificado"] == "ana@test.com"
 
 
-def test_login_compara_el_rostro_recortado(client, prediccion, estado):
-    prediccion("ana@test.com")
-    r = client.post("/api/filelogin/", files={"file": JPEG}, headers=auth("token-ana"))
-    assert r.json() == {"status": "success"}
-    ruta = Path(estado["ruta_predicha"])
-    assert ruta.name.startswith("processed_login_")
-    assert ruta.parent == Path("imagesloginProcesadas/ana@test.com").resolve()
+def test_login_no_guarda_la_foto(client):
+    client.post("/api/filelogin/", files={"file": JPEG}, headers=auth("token-ana"))
+    assert not Path("imageslogin").exists()
 
 
-def test_login_sin_rostro_detectado(client, prediccion, estado):
-    prediccion("ana@test.com")
-    estado["hay_rostro"] = False
+def test_login_sin_rostro_detectado(client, estado):
+    estado["resultado"] = "sin_rostro"
     r = client.post("/api/filelogin/", files={"file": JPEG}, headers=auth("token-ana"))
     assert r.json() == {"status": "error", "detail": "sin_rostro"}
-    assert estado["ruta_predicha"] is None
 
 
-def test_login_rostro_de_otra_persona(client, prediccion):
-    prediccion("ana@test.com")
+def test_login_compara_con_el_usuario_del_token(client, estado):
+    # Aunque el formulario diga ana, se compara con las huellas de bob (dueno del token)
+    estado["resultado"] = "no_coincide"
     r = client.post("/api/filelogin/", files={"file": JPEG},
                     data={"email": "ana@test.com"}, headers=auth("token-bob"))
     assert r.json() == {"status": "error"}
+    assert estado["verificado"] == "bob@test.com"
+
+
+def test_login_sin_rostro_registrado(client, estado):
+    r = client.post("/api/filelogin/", files={"file": JPEG}, headers=auth("token-eva"))
+    assert r.json() == {"status": "error", "detail": "sin_registro"}
+    assert estado["verificado"] is None
+
+
+def test_estado_del_rostro(client):
+    assert client.get("/api/rostro/", headers=auth("token-ana")).json() == {"registered": True}
+    assert client.get("/api/rostro/", headers=auth("token-eva")).json() == {"registered": False}
+    assert client.get("/api/rostro/").status_code == 401
 
 
 def test_error_interno_no_se_expone(client, monkeypatch):
-    def falla(path):
+    def falla(store_dir, email, data):
         raise RuntimeError("detalle secreto")
-    monkeypatch.setattr(main, "predict_person", falla)
+    monkeypatch.setattr(main.reconocimiento, "verify", falla)
     r = client.post("/api/filelogin/", files={"file": JPEG}, headers=auth("token-ana"))
     assert r.status_code == 500
     assert "secreto" not in r.text

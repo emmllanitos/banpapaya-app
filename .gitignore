@@ -154,12 +154,11 @@ cython_debug/
 # BanPapaya: datos que genera la API al ejecutarse (fotos de rostros y modelo).
 # Los archivos que ya estaban en el repo siguen versionados.
 api/images/*
-!api/images/haarcascade_frontalface_default.xml
-api/imageslogin/*
-!api/imageslogin/none.txt
-api/imgProcesadas/*
-!api/imgProcesadas/none.txt
-api/imagesloginProcesadas/*
-!api/imagesloginProcesadas/none.txt
-api/model/*
-!api/model/none.txt
+# Huellas faciales (se generan desde las fotos) y modelos de OpenCV (python descargar_modelos.py)
+api/rostros/
+api/modelos/
+# Carpetas de la version anterior (SVM), ya no se usan
+api/imageslogin/
+api/imgProcesadas/
+api/imagesloginProcesadas/
+api/model/
