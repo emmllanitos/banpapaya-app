@@ -1,5 +1,5 @@
 import { useNavigate } from "react-router";
-import { useAuth } from "../context/authContext";
+import { useAuth } from "../context/useAuth";
 import Container from "react-bootstrap/Container";
 
 export const Profile = () => {

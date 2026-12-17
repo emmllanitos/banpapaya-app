@@ -2,20 +2,16 @@
 import { initializeApp } from "firebase/app";
 import { getAnalytics } from "firebase/analytics";
 import { getAuth } from "firebase/auth";
-// TODO: Add SDKs for Firebase products that you want to use
-// https://firebase.google.com/docs/web/setup#available-libraries
-
-// Your web app's Firebase configuration
-// For Firebase JS SDK v7.20.0 and later, measurementId is optional
+// Configuracion de Firebase desde variables de entorno (ver .env.example)
 const firebaseConfig = {
-  apiKey: "AIzaSyC52LYmTm_g4sMN5lvBk5tCNbSFSyWiZ0c",
-  authDomain: "banpapaya-app.firebaseapp.com",
-  databaseURL: "https://banpapaya-app-default-rtdb.firebaseio.com",
-  projectId: "banpapaya-app",
-  storageBucket: "banpapaya-app.appspot.com",
-  messagingSenderId: "855300073015",
-  appId: "1:855300073015:web:ed253c28dcfd6e6bb901b2",
-  measurementId: "G-HSFZS7P6LC",
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+  databaseURL: import.meta.env.VITE_FIREBASE_DATABASE_URL,
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+  appId: import.meta.env.VITE_FIREBASE_APP_ID,
+  measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID,
 };
 
 // Initialize Firebase

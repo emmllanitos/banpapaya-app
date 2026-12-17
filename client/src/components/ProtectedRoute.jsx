@@ -1,5 +1,5 @@
 import { Navigate } from "react-router";
-import { useAuth } from "../context/authContext";
+import { useAuth } from "../context/useAuth";
 import { Alert } from "./Alert";
 
 export function ProtectedRoute({ children }) {

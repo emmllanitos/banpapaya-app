@@ -1,6 +1,6 @@
 import { useState, useRef } from "react";
 import { Link, useNavigate } from "react-router";
-import { useAuth } from "../context/authContext";
+import { useAuth } from "../context/useAuth";
 import { uploadRegisterImages } from "../openCV/openCV";
 import Webcam from "react-webcam";
 import Form from "react-bootstrap/Form";
@@ -30,30 +30,20 @@ export const Register = () => {
     facingMode: "user",
   };
 
-  var apollo = 0;
-
   const handleCapture = async (e) => {
     e.preventDefault();
 
-    let arrayImages = [];
-
-    // Suponiendo que 'capturing' es un estado que determina si debes tomar capturas de pantalla o no.
+    // Mientras la camara esta activa se toman 100 capturas, una cada 100 ms
     if (capturing) {
+      const arrayImages = [];
       for (let i = 0; i < 100; i++) {
-        await new Promise((resolve) => setTimeout(resolve, 100)); // Espera 100ms antes de tomar la siguiente captura de pantalla.
-        let imageSrc = webcamRef.current.getScreenshot(); // Toma la captura de pantalla.
-        arrayImages.push(imageSrc); // Añade la captura de pantalla al array de imágenes.
-        apollo++;
-
-        // Cuando se haya tomado la captura de pantalla número 100...
-        if (apollo === 100) {
-          setUser({
-            ...user,
-            imagenes: arrayImages,
-          });
-          // Actualiza el estado con el array de imágenes.
-        }
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        arrayImages.push(webcamRef.current.getScreenshot());
       }
+      setUser((prev) => ({ ...prev, imagenes: arrayImages }));
+      // Se muestra la ultima captura como vista previa
+      setCapturedImage(arrayImages[arrayImages.length - 1]);
+      setFirstCapture(false);
     }
     setCapturing(!capturing); // Cambia el estado de 'capturing'.
   };
