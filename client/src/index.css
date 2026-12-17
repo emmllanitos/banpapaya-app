@@ -1,0 +1,50 @@
+@import "tailwindcss";
+
+/* Colores de la marca: naranja papaya y verde hoja */
+@theme {
+  --color-papaya-50: #fff7ed;
+  --color-papaya-100: #ffedd5;
+  --color-papaya-200: #fed7aa;
+  --color-papaya-300: #fdba74;
+  --color-papaya-400: #fb923c;
+  --color-papaya-500: #f97316;
+  --color-papaya-600: #ea580c;
+  --color-papaya-700: #c2410c;
+  --color-papaya-800: #9a3412;
+  --color-papaya-900: #7c2d12;
+  --color-hoja-500: #16a34a;
+  --color-hoja-600: #15803d;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 5rem;
+  }
+
+  body {
+    @apply bg-slate-50 text-slate-900 antialiased;
+  }
+
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-papaya-500;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
