@@ -68,7 +68,7 @@ def train_model():
             X_train, y_train, test_size=0.2, random_state=42)
 
         # Crear el modelo SVC y entrenarlo
-        clf = SVC(probability=True)
+        clf = SVC()
         clf.fit(X_train, y_train)
 
         # Realizar predicciones en el conjunto de prueba y calcular la precisión del modelo

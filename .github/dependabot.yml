@@ -6,10 +6,6 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
-    ignore:
-      # OpenCV 5 saca CascadeClassifier (deteccion de rostros) del paquete principal
-      - dependency-name: "opencv-python"
-        update-types: ["version-update:semver-major"]
   - package-ecosystem: "npm"
     directory: "/client"
     schedule:
