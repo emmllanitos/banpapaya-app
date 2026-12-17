@@ -5,7 +5,7 @@ Descarga los modelos de OpenCV Zoo que usa el reconocimiento facial:
 - SFace: convierte el rostro alineado en una huella de 128 números
 
 Cada archivo se verifica con la huella SHA-256 que publica el repositorio oficial.
-Uso (desde la carpeta api):  python descargar_modelos.py
+Uso (desde la carpeta api):  python download_models.py
 """
 import hashlib
 import re

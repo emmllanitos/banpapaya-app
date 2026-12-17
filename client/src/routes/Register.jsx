@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { getAdditionalUserInfo } from "firebase/auth";
 import { useAuth } from "../context/useAuth";
-import { uploadRegisterImages } from "../openCV/openCV";
+import { registerFace } from "../lib/faceApi";
 import { AuthLayout, AsideSteps } from "../components/AuthLayout";
 import { FaceCamera } from "../components/FaceCamera";
 import { IconCamera, IconCheck, IconCpu, IconRefresh } from "../components/Icons";
@@ -140,7 +140,7 @@ export const Register = () => {
       const formData = new FormData();
       photos.forEach((photo, index) => formData.append("files", dataUrlToFile(photo, `imagen_${index}.jpeg`)));
       const token = await credential.user.getIdToken();
-      const data = await uploadRegisterImages(formData, token);
+      const data = await registerFace(formData, token);
       if (data.status !== "success") throw new FaceServiceError("server");
 
       markFaceVerified();

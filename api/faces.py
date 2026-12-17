@@ -35,7 +35,7 @@ _recognizer = None
 
 
 class ModelsMissingError(RuntimeError):
-    """Faltan los modelos: se descargan con `python descargar_modelos.py`."""
+    """Faltan los modelos: se descargan con `python download_models.py`."""
 
 
 def _models():
@@ -44,7 +44,7 @@ def _models():
         if not (DETECTOR_PATH.is_file() and RECOGNIZER_PATH.is_file()):
             raise ModelsMissingError(
                 "Faltan los modelos de reconocimiento facial. "
-                "Ejecuta `python descargar_modelos.py` en la carpeta api.")
+                "Ejecuta `python download_models.py` en la carpeta api.")
         # OpenCV 5 avisa que el backend no admite elegir dispositivo: no afecta el resultado
         cv2.utils.logging.setLogLevel(cv2.utils.logging.LOG_LEVEL_ERROR)
         _detector = cv2.FaceDetectorYN.create(
@@ -103,14 +103,14 @@ def build_gallery(photos_dir: Path, store_dir: str, email: str) -> int:
 def verify(store_dir: str, email: str, data: bytes) -> tuple[str, float | None]:
     """
     Compara la foto con el registro del usuario.
-    Devuelve ("coincide" | "no_coincide" | "sin_rostro", similitud).
+    Devuelve ("match" | "no_match" | "no_face", similitud).
     """
     image = decode_image(data)
     embedding = face_embedding(image) if image is not None else None
     if embedding is None:
-        return "sin_rostro", None
+        return "no_face", None
     score = similarity(embedding, np.load(gallery_path(store_dir, email)))
-    return ("coincide" if score >= THRESHOLD else "no_coincide"), score
+    return ("match" if score >= THRESHOLD else "no_match"), score
 
 
 def index_missing(photos_root: str, store_dir: str) -> dict[str, int]:

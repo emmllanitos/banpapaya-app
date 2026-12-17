@@ -10,7 +10,7 @@ export const MAX_FACE_ATTEMPTS = 3;
 export class FaceServiceError extends Error {
   constructor(kind, detail) {
     super(detail || kind);
-    this.kind = kind; // "network" | "unauthorized" | "server"
+    this.kind = kind; // "network" | "unauthorized" | "locked" | "server"
   }
 }
 
@@ -22,17 +22,17 @@ export function dataUrlToFile(dataUrl, name) {
   return new File([bytes], name, { type });
 }
 
-// Resultado de /api/filelogin/: { status: "success" } o { status: "error", detail? }
+// Resultado de /api/face/verify: { status: "success" } o { status: "error", detail? }
 export function faceResult(result) {
   if (result?.status === "success") return { ok: true };
-  if (result?.detail === "sin_registro") {
+  if (result?.detail === "not_registered") {
     return {
       ok: false,
       kind: "unregistered",
       message: "Esta cuenta todavía no tiene un rostro registrado.",
     };
   }
-  if (result?.detail === "sin_rostro") {
+  if (result?.detail === "no_face") {
     return {
       ok: false,
       kind: "warning",
@@ -47,11 +47,14 @@ export function faceResult(result) {
 }
 
 export function faceErrorMessage(error) {
-  if (error?.message === "pocos_rostros") {
+  if (error?.message === "too_few_faces") {
     return "Detectamos tu rostro en muy pocas fotos. Busca buena luz, ubica tu cara dentro del óvalo y repite la captura.";
   }
   if (error?.kind === "network") {
     return "No pudimos conectar con el servicio de reconocimiento facial. Verifica que la API esté encendida.";
+  }
+  if (error?.kind === "locked") {
+    return "Demasiados intentos fallidos con tu rostro. Por seguridad, espera 15 minutos antes de volver a intentarlo.";
   }
   if (error?.kind === "unauthorized") {
     return "Tu sesión expiró. Vuelve a iniciar sesión.";

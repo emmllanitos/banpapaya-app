@@ -9,7 +9,7 @@ import {
   sendPasswordResetEmail,
   updateProfile,
 } from "firebase/auth";
-import { auth } from "../firebase/conectionFirebase";
+import { auth } from "../firebase";
 
 import { authContext } from "./useAuth";
 
