@@ -1,10 +1,10 @@
 import numpy as np
 import pytest
 
-import reconocimiento as r
+import faces as r
 
 MODELOS = r.DETECTOR_PATH.is_file() and r.RECOGNIZER_PATH.is_file()
-con_modelos = pytest.mark.skipif(not MODELOS, reason="ejecuta python descargar_modelos.py")
+con_modelos = pytest.mark.skipif(not MODELOS, reason="ejecuta python download_models.py")
 
 
 def huella(*valores):
@@ -24,13 +24,13 @@ def test_verifica_contra_la_galeria_del_usuario(tmp_path, monkeypatch):
     monkeypatch.setattr(r, "decode_image", lambda data: "imagen")
 
     monkeypatch.setattr(r, "face_embedding", lambda image: huella(1, 0.1))
-    assert r.verify(str(tmp_path), "ana@test.com", b"x")[0] == "coincide"
+    assert r.verify(str(tmp_path), "ana@test.com", b"x")[0] == "match"
 
     monkeypatch.setattr(r, "face_embedding", lambda image: huella(0, 1))
-    assert r.verify(str(tmp_path), "ana@test.com", b"x")[0] == "no_coincide"
+    assert r.verify(str(tmp_path), "ana@test.com", b"x")[0] == "no_match"
 
     monkeypatch.setattr(r, "face_embedding", lambda image: None)
-    assert r.verify(str(tmp_path), "ana@test.com", b"x") == ("sin_rostro", None)
+    assert r.verify(str(tmp_path), "ana@test.com", b"x") == ("no_face", None)
 
 
 def test_sin_fotos_suficientes_no_guarda_galeria(tmp_path, monkeypatch):

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { useAuth } from "../context/useAuth";
-import { faceStatus, resultOpenCV } from "../openCV/openCV";
+import { getFaceStatus, verifyFace } from "../lib/faceApi";
 import { AuthLayout, AsideSteps } from "../components/AuthLayout";
 import { FaceCamera } from "../components/FaceCamera";
 import { IconCamera, IconRefresh, IconScanFace } from "../components/Icons";
@@ -154,7 +154,7 @@ function FaceStep({ onSignedOut }) {
     let active = true;
     user
       .getIdToken()
-      .then(faceStatus)
+      .then(getFaceStatus)
       .then((status) => active && setRegistered(status.registered))
       // Si la consulta falla se sigue con la cámara: el error se verá al verificar
       .catch(() => active && setRegistered(true));
@@ -188,7 +188,7 @@ function FaceStep({ onSignedOut }) {
       const formData = new FormData();
       formData.append("file", dataUrlToFile(photo, "login.jpeg"));
       const token = await user.getIdToken();
-      const result = faceResult(await resultOpenCV(formData, token));
+      const result = faceResult(await verifyFace(formData, token));
 
       if (result.ok) {
         markFaceVerified();
@@ -222,7 +222,8 @@ function FaceStep({ onSignedOut }) {
       retake();
     } catch (err) {
       setMessage({ type: "error", text: faceErrorMessage(err) });
-      if (err.kind === "unauthorized") {
+      // Sesión vencida o cuenta bloqueada por intentos: se cierra la sesión
+      if (err.kind === "unauthorized" || err.kind === "locked") {
         onSignedOut({ type: "error", text: faceErrorMessage(err) });
         await logout();
       }

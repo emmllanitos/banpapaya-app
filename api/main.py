@@ -1,19 +1,21 @@
-from contextlib import asynccontextmanager
-
-from fastapi import Depends, FastAPI, UploadFile, File, HTTPException
-from fastapi.concurrency import run_in_threadpool
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, Field
+import logging
 import os
 import re
+import time
 import uuid
-import logging
+from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Annotated, List, Literal
+
+from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token
-import reconocimiento
-from typing import Annotated, List, Literal
+from pydantic import BaseModel, Field
+
+import faces
 
 logger = logging.getLogger("banpapaya")
 
@@ -37,9 +39,11 @@ rechaza en vez de confundirse con otro usuario.
 
 ## Autenticación
 
-Los endpoints `POST` requieren el **ID token de Firebase** del usuario
+Los endpoints de `/api/face` requieren el **ID token de Firebase** del usuario
 (`Authorization: Bearer <token>`). El usuario se toma del token, nunca del cuerpo de la
 petición. Para probar aquí, pulsa **Authorize** y pega el token.
+
+Tras 5 verificaciones fallidas seguidas, el ingreso facial de esa cuenta se bloquea 15 minutos.
 """
 
 TAGS = [
@@ -48,20 +52,36 @@ TAGS = [
     {"name": "Ingreso facial", "description": "Verificación del rostro al iniciar sesión."},
 ]
 
-# Carpetas de trabajo (relativas a la carpeta api)
-register_input_dir = './images'   # fotos de registro, una carpeta por usuario
-faces_store_dir = './rostros'     # huellas faciales, un archivo .npy por usuario
+# Carpetas de datos (relativas a la carpeta api). Sus nombres no cambian para no perder datos
+PHOTOS_DIR = "./images"      # fotos de registro, una carpeta por usuario
+EMBEDDINGS_DIR = "./rostros"  # huellas faciales, un archivo .npy por usuario
+
+# Orígenes permitidos para el cliente web (separados por comas)
+ALLOWED_ORIGINS = [o.strip() for o in os.getenv(
+    "ALLOWED_ORIGINS", "http://localhost:5173").split(",") if o.strip()]
+
+# Proyecto de Firebase contra el que se validan los ID tokens
+FIREBASE_PROJECT_ID = os.getenv("FIREBASE_PROJECT_ID", "banpapaya-app")
+
+# Límites para las imágenes recibidas
+MAX_FILE_BYTES = 5 * 1024 * 1024
+MAX_FILES = 100  # el registro del cliente captura 100 fotos
+ALLOWED_CONTENT_TYPES = {"image/jpeg", "image/png"}
+EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+
+# Verificaciones fallidas permitidas antes de bloquear el ingreso facial de una cuenta
+MAX_FAILED_ATTEMPTS = 5
+LOCKOUT_SECONDS = 15 * 60
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     # Usuarios registrados antes de usar SFace: se calculan sus huellas desde sus fotos
     try:
-        indexed = await run_in_threadpool(
-            reconocimiento.index_missing, register_input_dir, faces_store_dir)
+        indexed = await run_in_threadpool(faces.index_missing, PHOTOS_DIR, EMBEDDINGS_DIR)
         if indexed:
             logger.warning("Huellas generadas al iniciar: %s", indexed)
-    except reconocimiento.ModelsMissingError as error:
+    except faces.ModelsMissingError as error:
         logger.error("%s", error)
     yield
 
@@ -71,24 +91,11 @@ app = FastAPI(
     lifespan=lifespan,
     title="Banco Papaya · API de reconocimiento facial",
     description=DESCRIPTION,
-    version="3.0.0",
+    version="4.0.0",
     contact={"name": "Edwar Mayorga", "url": "https://github.com/emmllanitos/banpapaya-app"},
     openapi_tags=TAGS,
     swagger_ui_parameters={"persistAuthorization": True, "defaultModelsExpandDepth": 0},
 )
-
-# Origenes permitidos para el cliente web (separados por comas)
-ALLOWED_ORIGINS = [o.strip() for o in os.getenv(
-    "ALLOWED_ORIGINS", "http://localhost:5173").split(",") if o.strip()]
-
-# Proyecto de Firebase contra el que se validan los ID tokens
-FIREBASE_PROJECT_ID = os.getenv("FIREBASE_PROJECT_ID", "banpapaya-app")
-
-# Limites para las imagenes recibidas
-MAX_FILE_BYTES = 5 * 1024 * 1024
-MAX_FILES = 100  # el registro del cliente captura 100 fotos
-ALLOWED_CONTENT_TYPES = {"image/jpeg", "image/png"}
-EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 
 app.add_middleware(
     CORSMiddleware,
@@ -128,32 +135,67 @@ def current_email(
     return verified_email(token)
 
 
+class AttemptLimiter:
+    """
+    Cuenta las verificaciones fallidas por cuenta. El límite de la página se puede saltar
+    llamando a la API directamente; este no. Vive en memoria: se reinicia con la API.
+    """
+
+    def __init__(self, max_failures: int, window_seconds: int, clock=time.monotonic):
+        self.max_failures = max_failures
+        self.window_seconds = window_seconds
+        self.clock = clock
+        self._failures: dict[str, list[float]] = {}
+
+    def _recent(self, email: str) -> list[float]:
+        since = self.clock() - self.window_seconds
+        recent = [t for t in self._failures.get(email, []) if t > since]
+        self._failures[email] = recent
+        return recent
+
+    def retry_after(self, email: str) -> int:
+        """Segundos que faltan para poder intentar de nuevo; 0 si no está bloqueada."""
+        recent = self._recent(email)
+        if len(recent) < self.max_failures:
+            return 0
+        return max(1, int(recent[0] + self.window_seconds - self.clock()))
+
+    def fail(self, email: str) -> None:
+        self._recent(email).append(self.clock())
+
+    def reset(self, email: str) -> None:
+        self._failures.pop(email, None)
+
+
+attempts = AttemptLimiter(MAX_FAILED_ATTEMPTS, LOCKOUT_SECONDS)
+
+
 # Modelos de respuesta (aparecen como esquemas y ejemplos en la documentación)
 class ApiInfo(BaseModel):
     title: str
     by: str
     code: str
     university: str
-    age: int
+    year: int
 
 
 class RegisterResponse(BaseModel):
     status: Literal["success"]
-    message: str = Field(examples=["Archivos cargados correctamente"])
+    message: str = Field(examples=["Rostro registrado"])
 
 
-class LoginResponse(BaseModel):
+class VerifyResponse(BaseModel):
     status: Literal["success", "error"] = Field(
         description="`success` si el rostro coincide con el usuario del token")
-    detail: Literal["sin_rostro", "sin_registro"] | None = Field(
-        None, description="`sin_rostro` si no se detectó una cara en la foto; "
-                          "`sin_registro` si el usuario aún no registró su rostro")
+    detail: Literal["no_face", "not_registered"] | None = Field(
+        None, description="`no_face` si no se detectó una cara en la foto; "
+                          "`not_registered` si el usuario aún no registró su rostro")
 
     model_config = {"json_schema_extra": {"examples": [
         {"status": "success"},
         {"status": "error"},
-        {"status": "error", "detail": "sin_rostro"},
-        {"status": "error", "detail": "sin_registro"},
+        {"status": "error", "detail": "no_face"},
+        {"status": "error", "detail": "not_registered"},
     ]}}
 
 
@@ -171,7 +213,8 @@ def errors(*codes: int) -> dict:
         400: "Petición inválida (tipo de archivo o cantidad de imágenes)",
         401: "Falta el token, es inválido o expiró",
         413: "Una imagen supera los 5 MB",
-        422: "Se detectó un rostro en muy pocas fotos (`pocos_rostros`)",
+        422: "Se detectó un rostro en muy pocas fotos (`too_few_faces`)",
+        429: "Demasiadas verificaciones fallidas (`too_many_attempts`); ver `Retry-After`",
         500: "Error interno procesando las imágenes",
     }
     return {code: {"model": ErrorResponse, "description": descriptions[code]} for code in codes}
@@ -207,24 +250,22 @@ async def save_image(file: UploadFile, directory: Path, prefix: str) -> Path:
 
 def has_registered_face(email: str) -> bool:
     """El usuario ya tiene huellas faciales guardadas."""
-    return reconocimiento.has_gallery(faces_store_dir, email)
+    return faces.has_gallery(EMBEDDINGS_DIR, email)
 
 
-@app.get('/', response_model=ApiInfo, tags=["Información"], summary="Información del proyecto")
+@app.get("/", response_model=ApiInfo, tags=["Información"], summary="Información del proyecto")
 def index():
     """Datos básicos del proyecto. No requiere autenticación."""
-    salida = {
-        'title': 'Prueba API Home',
-        'by': 'Edwar Mayorga',
-        'code': 'SOF320231001',
-        'university': 'Fundación Escuela Tecnológica de Neiva: FET',
-        'age': 2023
+    return {
+        "title": "Banco Papaya · API de reconocimiento facial",
+        "by": "Edwar Mayorga",
+        "code": "SOF320231001",
+        "university": "Fundación Escuela Tecnológica de Neiva: FET",
+        "year": 2023,
     }
 
-    return salida
 
-
-@app.get('/api/rostro/', response_model=FaceStatus, tags=["Ingreso facial"],
+@app.get("/api/face/status", response_model=FaceStatus, tags=["Ingreso facial"],
          summary="Consultar si el usuario tiene rostro registrado", responses=errors(401))
 def face_status(email: Annotated[str, Depends(current_email)]):
     """
@@ -234,31 +275,32 @@ def face_status(email: Annotated[str, Depends(current_email)]):
     return {"registered": has_registered_face(email)}
 
 
-@app.post('/api/archivo/', response_model=RegisterResponse, tags=["Registro facial"],
+@app.post("/api/face/register", response_model=RegisterResponse, tags=["Registro facial"],
           summary="Registrar el rostro del usuario", responses=errors(400, 401, 413, 422, 500))
-async def archivo(
+async def register_face(
         email: Annotated[str, Depends(current_email)],
         files: List[UploadFile] = File(
             ..., description=f"Entre 1 y {MAX_FILES} fotos JPEG o PNG de máximo 5 MB")):
     """
     Guarda las fotos del usuario autenticado y calcula la huella facial de cada una.
-    Si se detecta un rostro en menos de 10 fotos responde 422 con `pocos_rostros`.
+    Si se detecta un rostro en menos de 10 fotos responde 422 con `too_few_faces`.
     """
     if not files or len(files) > MAX_FILES:
         raise HTTPException(status_code=400, detail=f"Envie entre 1 y {MAX_FILES} imagenes")
     try:
-        directory = user_dir(register_input_dir, email)
+        directory = user_dir(PHOTOS_DIR, email)
         for file in files:
             await save_image(file, directory, "imagen")
 
         # Huellas de todas las fotos del usuario (incluye las de registros anteriores)
-        faces = await run_in_threadpool(
-            reconocimiento.build_gallery, directory, faces_store_dir, email)
-        logger.info("Registro: %s fotos con rostro", faces)
-        if faces < reconocimiento.MIN_FACES:
-            raise HTTPException(status_code=422, detail="pocos_rostros")
+        face_count = await run_in_threadpool(
+            faces.build_gallery, directory, EMBEDDINGS_DIR, email)
+        logger.info("Registro: %s fotos con rostro", face_count)
+        if face_count < faces.MIN_FACES:
+            raise HTTPException(status_code=422, detail="too_few_faces")
 
-        return {"status": "success", "message": "Archivos cargados correctamente"}
+        attempts.reset(email)
+        return {"status": "success", "message": "Rostro registrado"}
 
     except HTTPException:
         raise
@@ -267,37 +309,41 @@ async def archivo(
         raise HTTPException(status_code=500, detail="Error interno procesando las imagenes")
 
 
-@app.post('/api/filelogin/', response_model=LoginResponse, response_model_exclude_none=True,
+@app.post("/api/face/verify", response_model=VerifyResponse, response_model_exclude_none=True,
           tags=["Ingreso facial"], summary="Verificar el rostro del usuario",
-          responses=errors(400, 401, 413, 500))
-async def archivologin(
+          responses=errors(400, 401, 413, 429, 500))
+async def verify_face(
         email: Annotated[str, Depends(current_email)],
         file: UploadFile = File(..., description="Foto JPEG o PNG de máximo 5 MB")):
     """
     Compara la huella del rostro de la foto con las del usuario del token. La foto no se guarda.
 
     - `success`: el rostro corresponde al usuario del token.
-    - `error`: el rostro es de otra persona.
-    - `error` + `sin_rostro`: no se detectó una cara (pide al usuario otra foto).
-    - `error` + `sin_registro`: el usuario aún no registró su rostro.
+    - `error`: el rostro es de otra persona (cuenta como intento fallido).
+    - `error` + `no_face`: no se detectó una cara (pide al usuario otra foto).
+    - `error` + `not_registered`: el usuario aún no registró su rostro.
     """
     # Sin huellas registradas no hay con qué comparar
     if not has_registered_face(email):
-        return {"status": "error", "detail": "sin_registro"}
+        return {"status": "error", "detail": "not_registered"}
+
+    wait = attempts.retry_after(email)
+    if wait:
+        raise HTTPException(status_code=429, detail="too_many_attempts",
+                            headers={"Retry-After": str(wait)})
+
     content = await read_image(file)
     try:
-        result, score = await run_in_threadpool(
-            reconocimiento.verify, faces_store_dir, email, content)
-        logger.info("Ingreso facial: %s (similitud %s)", result, score)
-
-        if result == "coincide":
-            return {"status": "success"}
-        if result == "sin_rostro":
-            return {"status": "error", "detail": "sin_rostro"}
-        return {"status": "error"}
-
-    except HTTPException:
-        raise
+        result, score = await run_in_threadpool(faces.verify, EMBEDDINGS_DIR, email, content)
     except Exception:
-        logger.exception("Error procesando el login facial")
+        logger.exception("Error procesando el ingreso facial")
         raise HTTPException(status_code=500, detail="Error interno procesando la imagen")
+    logger.info("Ingreso facial: %s (similitud %s)", result, score)
+
+    if result == "match":
+        attempts.reset(email)
+        return {"status": "success"}
+    if result == "no_face":
+        return {"status": "error", "detail": "no_face"}
+    attempts.fail(email)
+    return {"status": "error"}
