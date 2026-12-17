@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
@@ -10,13 +10,7 @@ import {
 } from "firebase/auth";
 import { auth } from "../firebase/conectionFirebase";
 
-const authContext = createContext();
-
-export const useAuth = () => {
-  const context = useContext(authContext);
-  if (!context) throw new Error("No hay proveedor de autenticación");
-  return context;
-};
+import { authContext } from "./useAuth";
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
