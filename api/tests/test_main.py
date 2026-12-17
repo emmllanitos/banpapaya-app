@@ -90,6 +90,20 @@ def test_login_rostro_de_otra_persona(client, prediccion):
     assert r.json() == {"status": "error"}
 
 
+def test_login_sin_rostro_registrado(client, prediccion, estado):
+    # El modelo diria que es ana, pero eva nunca registro su rostro
+    prediccion("ana@test.com")
+    r = client.post("/api/filelogin/", files={"file": JPEG}, headers=auth("token-eva"))
+    assert r.json() == {"status": "error", "detail": "sin_registro"}
+    assert estado["ruta_predicha"] is None
+
+
+def test_estado_del_rostro(client):
+    assert client.get("/api/rostro/", headers=auth("token-ana")).json() == {"registered": True}
+    assert client.get("/api/rostro/", headers=auth("token-eva")).json() == {"registered": False}
+    assert client.get("/api/rostro/").status_code == 401
+
+
 def test_error_interno_no_se_expone(client, monkeypatch):
     def falla(path):
         raise RuntimeError("detalle secreto")

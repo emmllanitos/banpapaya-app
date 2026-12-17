@@ -47,6 +47,7 @@ describe("face", () => {
     expect(faceResult({ status: "success" })).toEqual({ ok: true });
     expect(faceResult({ status: "error", detail: "sin_rostro" }).kind).toBe("warning");
     expect(faceResult({ status: "error" }).kind).toBe("error");
+    expect(faceResult({ status: "error", detail: "sin_registro" }).kind).toBe("unregistered");
   });
 
   it("explica los fallos del servicio", () => {

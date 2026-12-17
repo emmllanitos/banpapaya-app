@@ -119,14 +119,20 @@ class RegisterResponse(BaseModel):
 class LoginResponse(BaseModel):
     status: Literal["success", "error"] = Field(
         description="`success` si el rostro coincide con el usuario del token")
-    detail: Literal["sin_rostro"] | None = Field(
-        None, description="`sin_rostro` si no se detectó una cara en la foto")
+    detail: Literal["sin_rostro", "sin_registro"] | None = Field(
+        None, description="`sin_rostro` si no se detectó una cara en la foto; "
+                          "`sin_registro` si el usuario aún no registró su rostro")
 
     model_config = {"json_schema_extra": {"examples": [
         {"status": "success"},
         {"status": "error"},
         {"status": "error", "detail": "sin_rostro"},
+        {"status": "error", "detail": "sin_registro"},
     ]}}
+
+
+class FaceStatus(BaseModel):
+    registered: bool = Field(description="`true` si el usuario ya registró su rostro")
 
 
 class ErrorResponse(BaseModel):
@@ -167,6 +173,12 @@ async def save_image(file: UploadFile, directory: Path, prefix: str) -> Path:
     return file_path
 
 
+def has_registered_face(email: str) -> bool:
+    """El usuario tiene rostros recortados con los que se entrenó el modelo."""
+    folder = Path(register_output_dir).resolve() / email
+    return folder.is_dir() and any(folder.glob("*.jpeg"))
+
+
 def processed_face_path(original: Path, output_base: str) -> Path:
     """Ruta del rostro recortado que procesar_imagenes genera para una foto."""
     return Path(output_base).resolve() / original.parent.name / f"processed_{original.name}"
@@ -190,6 +202,16 @@ def index():
     }
 
     return salida
+
+
+@app.get('/api/rostro/', response_model=FaceStatus, tags=["Ingreso facial"],
+         summary="Consultar si el usuario tiene rostro registrado", responses=errors(401))
+def face_status(email: Annotated[str, Depends(current_email)]):
+    """
+    Indica si el usuario del token ya registró su rostro. Por ejemplo, quien entra con Google
+    usando un correo distinto al del registro todavía no tiene rostro y debe registrarlo.
+    """
+    return {"registered": has_registered_face(email)}
 
 
 @app.post('/api/archivo/', response_model=RegisterResponse, tags=["Registro facial"],
@@ -236,7 +258,11 @@ async def archivologin(
     - `success`: el rostro corresponde al usuario del token.
     - `error`: el rostro es de otra persona.
     - `error` + `sin_rostro`: no se detectó una cara (pide al usuario otra foto).
+    - `error` + `sin_registro`: el usuario aún no registró su rostro.
     """
+    # Sin rostro registrado el modelo no lo conoce: la comparación siempre fallaría
+    if not has_registered_face(email):
+        return {"status": "error", "detail": "sin_registro"}
     try:
         directory = user_dir(login_input_dir, email)
         file_path = await save_image(file, directory, "login")

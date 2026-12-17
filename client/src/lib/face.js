@@ -25,6 +25,13 @@ export function dataUrlToFile(dataUrl, name) {
 // Resultado de /api/filelogin/: { status: "success" } o { status: "error", detail? }
 export function faceResult(result) {
   if (result?.status === "success") return { ok: true };
+  if (result?.detail === "sin_registro") {
+    return {
+      ok: false,
+      kind: "unregistered",
+      message: "Esta cuenta todavía no tiene un rostro registrado.",
+    };
+  }
   if (result?.detail === "sin_rostro") {
     return {
       ok: false,

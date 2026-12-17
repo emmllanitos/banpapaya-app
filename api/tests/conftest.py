@@ -33,7 +33,10 @@ sys.modules["getComparaImagen"] = types.SimpleNamespace(
 
 import main  # noqa: E402
 
-TOKENS = {"token-ana": "ana@test.com", "token-bob": "bob@test.com", "token-raro": "../../etc"}
+# eva inicia sesion (p. ej. con Google) pero nunca registro su rostro
+TOKENS = {"token-ana": "ana@test.com", "token-bob": "bob@test.com",
+          "token-eva": "eva@test.com", "token-raro": "../../etc"}
+REGISTRADOS = ("ana@test.com", "bob@test.com")
 
 
 def _verificar_token(token, request, audience=None):
@@ -50,6 +53,11 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(main.id_token, "verify_firebase_token", _verificar_token)
     monkeypatch.setattr(main, "predict_person", _predict_person)
     _estado.update(prediccion=None, hay_rostro=True, ruta_predicha=None)
+    # ana y bob ya registraron su rostro (hay recortes con los que se entreno el modelo)
+    for email in REGISTRADOS:
+        carpeta = tmp_path / "imgProcesadas" / email
+        carpeta.mkdir(parents=True)
+        (carpeta / "processed_imagen_1.jpeg").write_bytes(b"rostro")
     return TestClient(main.app)
 
 

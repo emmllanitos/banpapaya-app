@@ -44,10 +44,12 @@ const ASIDE = (
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export const Register = () => {
-  const { signup, loginWithGoogle, markFaceVerified } = useAuth();
+  const { user, faceVerified, signup, loginWithGoogle, markFaceVerified } = useAuth();
   const navigate = useNavigate();
 
-  const [step, setStep] = useState(0);
+  // Sesión iniciada sin rostro registrado (p. ej. Google con otro correo): solo falta el rostro
+  const [sessionUser] = useState(() => (user && !faceVerified ? user : null));
+  const [step, setStep] = useState(sessionUser ? 1 : 0);
   const [form, setForm] = useState({ name: "", email: "", password: "", confirmation: "" });
   const [googleCredential, setGoogleCredential] = useState(null);
   const [loading, setLoading] = useState(null); // "google" | null
@@ -124,7 +126,10 @@ export const Register = () => {
     let credential = googleCredential;
     let createdNow = false;
     try {
-      if (credential) {
+      if (!credential && sessionUser) {
+        // La cuenta ya existe: solo se suben las fotos
+        credential = { user: sessionUser };
+      } else if (credential) {
         // Solo se borra en caso de error si la cuenta de Google es nueva
         createdNow = Boolean(getAdditionalUserInfo(credential)?.isNewUser);
       } else {
@@ -232,6 +237,11 @@ export const Register = () => {
         </>
       ) : (
         <>
+          {sessionUser && !googleCredential && (
+            <p className="mb-4 rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-600">
+              Vas a registrar el rostro de <strong className="break-all">{sessionUser.email}</strong>.
+            </p>
+          )}
           <FaceCamera
             webcamRef={webcamRef}
             photo={photos.at(-1)}
@@ -283,7 +293,11 @@ export const Register = () => {
           <div className="mt-5 flex gap-3">
             {phase === "idle" && (
               <>
-                <Button variant="secondary" onClick={() => setStep(0)} disabled={Boolean(googleCredential)}>
+                <Button
+                  variant="secondary"
+                  onClick={() => setStep(0)}
+                  disabled={Boolean(googleCredential || sessionUser)}
+                >
                   Atrás
                 </Button>
                 <Button onClick={capture} disabled={!cameraReady} className="flex-1">

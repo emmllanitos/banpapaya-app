@@ -2,11 +2,11 @@ import { FaceServiceError } from "../lib/face";
 
 const API_URL = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000";
 
-const postWithToken = async (path, formData, token) => {
+const requestWithToken = async (path, token, formData) => {
   let response;
   try {
     response = await fetch(`${API_URL}${path}`, {
-      method: "POST",
+      method: formData ? "POST" : "GET",
       headers: { Authorization: `Bearer ${token}` },
       body: formData,
     });
@@ -23,8 +23,11 @@ const postWithToken = async (path, formData, token) => {
 
 // Verifica el rostro del usuario autenticado en Firebase
 export const resultOpenCV = (formData, token) =>
-  postWithToken("/api/filelogin/", formData, token);
+  requestWithToken("/api/filelogin/", token, formData);
+
+// Indica si el usuario autenticado ya registró su rostro: { registered }
+export const faceStatus = (token) => requestWithToken("/api/rostro/", token);
 
 // Sube las fotos de registro del usuario autenticado en Firebase
 export const uploadRegisterImages = (formData, token) =>
-  postWithToken("/api/archivo/", formData, token);
+  requestWithToken("/api/archivo/", token, formData);
